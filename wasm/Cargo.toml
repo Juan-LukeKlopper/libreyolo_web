@@ -1,0 +1,20 @@
+[package]
+name = "dect_wasm"
+version = "0.1.0"
+edition = "2021"
+description = "dect-nano Rust to WebAssembly training kernel (raw C ABI, no dependencies)"
+license = "MIT"
+
+[lib]
+name = "dect_wasm"
+crate-type = ["cdylib"]
+
+# Standalone crate (never absorbed into a parent workspace).
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
