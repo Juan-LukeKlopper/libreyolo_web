@@ -140,6 +140,10 @@ const detectFileInput = byId<HTMLInputElement>('detect-file');
 const detectDatasetThumbs = byId<HTMLDivElement>('detect-dataset-thumbs');
 const detectDatasetEmpty = byId<HTMLParagraphElement>('detect-dataset-empty');
 const detectSampleSelect = byId<HTMLSelectElement>('detect-sample-select');
+const detectSamplesGrid = byId<HTMLDivElement>('detect-samples-grid');
+const detectPickBtn = byId<HTMLButtonElement>('detect-pick');
+const detectSourcePanel = byId<HTMLElement>('detect-source');
+const detectSourceClose = byId<HTMLButtonElement>('detect-source-close');
 const detectCanvas = byId<HTMLCanvasElement>('detect-canvas');
 const detectEmpty = byId<HTMLDivElement>('detect-empty');
 const detectPreviewCopy = byId<HTMLParagraphElement>('detect-preview-copy');
@@ -647,7 +651,30 @@ async function loadSamples(): Promise<void> {
   }
 }
 
+function setSourcePanelOpen(open: boolean): void {
+  detectSourcePanel.classList.toggle('open', open);
+  detectPickBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function renderDetectSamplesGrid(): void {
+  detectSamplesGrid.replaceChildren();
+  for (const item of samples) {
+    const btn = el('button', 'detect-thumb');
+    btn.type = 'button';
+    btn.title = `Detect on sample ${item.name}`;
+    btn.setAttribute('aria-label', `Load sample ${item.name}`);
+    const img = el('img');
+    img.src = resolveSampleUrl(item.url);
+    img.alt = item.name;
+    img.loading = 'lazy';
+    btn.append(img);
+    btn.addEventListener('click', () => void loadDetectSample(item));
+    detectSamplesGrid.append(btn);
+  }
+}
+
 function renderDetectSampleSelect(): void {
+  renderDetectSamplesGrid();
   detectSampleSelect.replaceChildren();
   const placeholder = el('option', undefined);
   placeholder.value = '';
@@ -879,6 +906,7 @@ async function loadDetectSample(item: SampleItem): Promise<void> {
 function setDetectImage(img: HTMLImageElement, source: DetectSource): void {
   detectImg = img;
   detectSource = source;
+  setSourcePanelOpen(false);
   drawPlainPreview(img);
   detectEmpty.hidden = true;
   detectPreviewCopy.textContent = `${sourceLabel(source)} · ${img.naturalWidth}×${img.naturalHeight}`;
@@ -1358,12 +1386,12 @@ function drawLossChart(losses: number[], valLosses: number[]): void {
   const plotH = H - padT - padB;
 
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#0f0c09';
+  ctx.fillStyle = '#fffdf5';
   ctx.fillRect(padL, padT, plotW, plotH);
-  ctx.strokeStyle = '#332b21';
+  ctx.strokeStyle = '#14140f';
   ctx.lineWidth = 1;
   ctx.strokeRect(padL + 0.5, padT + 0.5, plotW - 1, plotH - 1);
-  ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+  ctx.font = "600 12px Barlow, ui-sans-serif, sans-serif";
   ctx.textBaseline = 'middle';
 
   const n = Math.max(losses.length, valLosses.length);
@@ -1372,7 +1400,7 @@ function drawLossChart(losses: number[], valLosses: number[]): void {
   for (const v of valLosses) if (Number.isFinite(v)) all.push(v);
 
   if (n === 0 || all.length === 0) {
-    ctx.fillStyle = '#b7ab93';
+    ctx.fillStyle = '#6d6858';
     ctx.textAlign = 'center';
     ctx.fillText('loss chart appears while training', padL + plotW / 2, padT + plotH / 2);
     ctx.textAlign = 'start';
@@ -1405,17 +1433,17 @@ function drawLossChart(losses: number[], valLosses: number[]): void {
     const frac = t / ticks;
     const y = padT + plotH - frac * plotH;
     const value = minY + frac * (maxY - minY);
-    ctx.strokeStyle = '#3a3128';
+    ctx.strokeStyle = 'rgba(20, 20, 15, 0.18)';
     ctx.beginPath();
     ctx.moveTo(padL, y);
     ctx.lineTo(padL + plotW, y);
     ctx.stroke();
-    ctx.fillStyle = '#b7ab93';
+    ctx.fillStyle = '#4a4738';
     ctx.textAlign = 'right';
     ctx.fillText(formatAxis(value), padL - 8, y);
   }
 
-  ctx.fillStyle = '#b7ab93';
+  ctx.fillStyle = '#4a4738';
   ctx.textAlign = 'left';
   ctx.fillText('1', padL, padT + plotH + 16);
   if (n > 1) {
@@ -1448,8 +1476,8 @@ function drawLossChart(losses: number[], valLosses: number[]): void {
       }
     }
   };
-  drawSeries(losses, '#ff5c33');
-  drawSeries(valLosses, '#8fb7c9');
+  drawSeries(losses, '#ff4d00');
+  drawSeries(valLosses, '#2f6f9f');
 }
 
 function renderTrainProgress(p: TrainProgress): void {
@@ -1701,6 +1729,12 @@ function wireEvents(): void {
   detectRunBtn.addEventListener('click', () => void runDetect());
   detectBenchBtn.addEventListener('click', () => void runDetectBenchmark());
   detectEditBtn.addEventListener('click', () => void openDetectImageInEditor());
+
+  detectPickBtn.addEventListener('click', () => {
+    const open = !detectSourcePanel.classList.contains('open');
+    setSourcePanelOpen(open);
+  });
+  detectSourceClose.addEventListener('click', () => setSourcePanelOpen(false));
 
   detectDropzone.addEventListener('click', () => detectFileInput.click());
   detectDropzone.addEventListener('keydown', (ev: KeyboardEvent) => {

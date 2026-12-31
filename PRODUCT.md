@@ -44,8 +44,8 @@ dataset, model) so a phone and a desktop see the same dataset. Sample photos liv
 
 ## Brand Commitments
 
-Name: `dect`. Interface is a working tool, not a showcase: warm dark proof-desk ground,
-vermilion pencil accent, plain controls.
+Name: `dect`. Interface is a field-marking kit, not a showcase: hi-vis yellow shell, ink-black
+rules and type, paper sheets, one signal-orange mark; mobile first, driven by a thumb.
 
 ## Evidence on Hand
 

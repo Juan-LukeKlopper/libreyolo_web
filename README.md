@@ -180,3 +180,26 @@ old `scripts/`) remains on disk as history.
   `classes:["object"]`, touch resize moved the box, no console errors; screenshots reviewed.
   Desktop e2e re-run clean; tsc clean, vitest 55/55, vite build; `impeccable detect` clean;
   tailnet updated.
+
+## Round 4 (2027-01-01): mobile-first redesign — "field mark"
+
+- **Visual world replaced** (impeccable, `impeccable` skill): the warm dark proof-desk is gone.
+  New system in `DESIGN.md`: hi-vis yellow `#ffe24b` shell, ink `#14140f` rules and type,
+  paper `#fcfbf4` sheets, ink stage `#101010`, one signal orange `#ff4d00` mark. Barlow
+  Condensed (stencilled headings, readouts) + Barlow (UI), self-hosted in `src/fonts/` (no
+  CDN). Hazards-tape band on the stage; square corners, no shadows.
+- **Mobile shell**: tabs moved to a fixed bottom bar (64px + safe area) with icons; Detect has
+  a fixed dock (`Pick a photo` / `Run`) above it; the photo source (dropzone, samples grid,
+  dataset grid) is a bottom sheet that closes on selection; results sit above the detector
+  fields; the annotation editor is a full-screen ink surface with hi-vis top bar, fitted
+  canvas and a bottom class/delete bar.
+- **New bits**: sample thumbnails grid in the source sheet (`#detect-samples-grid`), source
+  sheet toggle (`#detect-pick`, `#detect-source-close`), restyled loss chart colours to the
+  new palette, overflow-safe long tokens (no horizontal scroll at 390 or 360).
+- **Verified**: `tsc` clean, `vitest` 55/55, `vite build` OK; Playwright mobile e2e at 390×844
+  and 360×800 with real CDP touch events: pick sample → 17 detections (~0.9–2.2 s),
+  add sample, open editor, touch-drawn/resized/moved/deleted box, auto class `object`, add
+  class, train 3 epochs → saved, reload, no console errors, `scrollWidth === innerWidth` at
+  every step; desktop 1280×860 unaffected. `impeccable detect` on the running app: 0 findings.
+- Decision page for the direction round (390×844 sketches of Detect): Field Mark (assigned),
+  Cyanotype Plate (pick), category standard; rendered at `.impeccable/` (not committed).
