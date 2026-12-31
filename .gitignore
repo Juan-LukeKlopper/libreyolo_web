@@ -1,0 +1,28 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Node / web build output
+web/node_modules/
+web/dist/
+
+# Rust build output
+wasm/target/
+
+# runtime state created by web/server.js
+web/state/
+web/uploads/
+web/gallery/
+
+# pre-pivot experiment artifacts (not part of the web tool)
+runs/
+data/
+weights/
+scripts/*.py
+
+# local session files
+.commandcode/
+AGENTLOG.md
+*.log
+.DS_Store

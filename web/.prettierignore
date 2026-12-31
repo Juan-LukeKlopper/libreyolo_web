@@ -1,0 +1,10 @@
+dist/
+node_modules/
+node-bench/node_modules/
+results/
+coverage/
+*.onnx
+*.wasm
+vendor/ort.min.js
+public/vendor/
+public/model/
