@@ -1,6 +1,6 @@
 ---
 name: dect
-description: Browser workbench for object detection — annotate, train a tiny detector in WASM, detect
+description: Browser workbench for object detection: annotate, train a tiny detector in WASM, detect
 colors:
   hi-vis: "#ffe24b"
   hi-vis-deep: "#f6d12a"
@@ -116,7 +116,7 @@ the work happens on paper sheets; the photo sits on an ink stage with orange bra
 
 The physical scene forces the palette: a phone held one-handed outdoors, in daylight, glanced
 at between shots. Hi-vis yellow reads in sunlight, ink black holds contrast on paper, and the
-orange mark is reserved for the one thing the user is acting on — the primary button, the
+orange mark is reserved for the one thing the user is acting on: the primary button, the
 selected tab, the active slider thumb, the bounding box they just drew.
 
 **Key Characteristics:**
@@ -194,8 +194,8 @@ Everything else is a single column of full-bleed bands separated by 2–3px ink 
 
 ## Elevation & Depth
 
-No shadows anywhere. Depth comes from three flat grounds — hi-vis shell, paper sheet, ink
-stage — each separated by a 2–3px ink rule. The only overlay is the mobile source sheet and the
+No shadows anywhere. Depth comes from three flat grounds (hi-vis shell, paper sheet, ink
+stage), each separated by a 2–3px ink rule. The only overlay is the mobile source sheet and the
 full-screen editor, both signalled by a 3px ink top border rather than a shadow.
 
 ## Shapes
@@ -268,7 +268,7 @@ a light loss chart (orange training, blue validation) and a hi-vis success card.
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep the shell hi-vis and the work on paper — that contrast is the system.
+- **Do** keep the shell hi-vis and the work on paper. That contrast is the system.
 - **Do** reserve `#ff4d00` for the live decision: primary action, focus, selection, marks.
 - **Do** keep every touch target at 44px or taller on phones and every functional label at
   11px or larger.

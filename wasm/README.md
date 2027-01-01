@@ -1,4 +1,4 @@
-# dect_wasm — Rust → WebAssembly training kernel
+# dect_wasm: Rust → WebAssembly training kernel
 
 `dect-nano` training kernel for the browser (see `../CONTRACT.md` §1). Pure Rust,
 edition 2021, `crate-type = ["cdylib"]`, **no dependencies**, no wasm-bindgen: it

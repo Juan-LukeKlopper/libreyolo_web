@@ -1,4 +1,4 @@
-# python_ref — correctness oracle for dect-nano
+# python_ref: correctness oracle for dect-nano
 
 This directory is the **only Python in the project** (hard rule in
 `CONTRACT.md`). It is not part of the app path: the server is Node, the UI is
@@ -69,9 +69,9 @@ PASS
 
 Exit codes of `parity_check.py`:
 
-* `0` — PASS (train parity + resize parity)
-* `1` — FAIL with diagnostics on stdout
-* `2` — SKIPPED because `web/public/dect_wasm.wasm` does not exist yet (resize
+* `0`: PASS (train parity + resize parity)
+* `1`: FAIL with diagnostics on stdout
+* `2`: SKIPPED because `web/public/dect_wasm.wasm` does not exist yet (resize
   parity still runs and is reported; re-run once the Rust agent has built the
   wasm).
 
