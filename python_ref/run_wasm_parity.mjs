@@ -19,7 +19,7 @@
 // Output JSON: {"chw": [3*72*128 numbers]} in CHW layout (c*72 + y)*128 + x.
 //
 // The WASM path defaults to ../web/public/dect_wasm.wasm relative to this
-// script (i.e. /home/jl/dect/web/public/dect_wasm.wasm), overridable via
+// script (i.e. web/public/dect_wasm.wasm), overridable via
 // --wasm <path>, `--wasm=<path>` or env DECT_WASM.
 //
 // Deterministic loop implemented identically to python_ref/dect_ref.py:

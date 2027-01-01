@@ -1,16 +1,15 @@
-# dect — build contract (rev 2)
+# dect: build contract (rev 2)
 
-Everyone codes against this. Plan: `~/.commandcode/plans/browser-wasm-custom-detector.md`.
-Reference (read-only): `/home/jl/onnx-wasm-perf-demo`.
+Everyone codes against this. Product and visual docs: `PRODUCT.md`, `DESIGN.md`.
 
 Hard rules:
 - **No Python outside `python_ref/`.** Server = Node, UI = TypeScript/Vite, trainer = Rust→WASM.
-- Workspace: `/home/jl/dect`. App lives in `web/` (built to `web/dist`), state in `web/state/`.
+- Repository layout: the app lives in `web/` (built to `web/dist`), runtime state in `web/state/`.
 - The web UI must work at `/` and under a `/dect` path prefix: every URL the client
   builds comes from `BASE = location.pathname.endsWith('/') ? location.pathname : location.pathname + '/'`.
 - No CDN. No network at runtime.
 
-## 1. Custom model "dect-nano" — math spec (Rust kernel + numpy reference + TS)
+## 1. Custom model "dect-nano": math spec (Rust kernel + numpy reference + TS)
 
 ### Shapes / constants
 - Input image: 128 (W) × 72 (H) RGB, layout **CHW f64**: `img[(c*72 + y)*128 + x]`, value `rgb/255`.
@@ -35,7 +34,7 @@ bh   [5+C]          5+C
 `weight_count(C) = 6032 + 33*(5+C)` (C=2 → 6263).
 Index W[oc][ic][ky][kx] = `(((oc*Cin + ic)*3 + ky)*3 + kx)`. Wh[oc][ic] = `oc*32 + ic`.
 
-### PRNG (xorshift32) — identical everywhere
+### PRNG (xorshift32): identical everywhere
 ```
 state = u32(seed); if state == 0: state = 0x1F123BB5
 next(): x = state; x ^= (x << 13) & 0xffffffff; x ^= x >> 17; x ^= (x << 5) & 0xffffffff; state = x; return x
@@ -113,7 +112,7 @@ Build to `web/public/dect_wasm.wasm` via `scripts/build_wasm.sh`
 
 ## 2. Node server `web/server.js` (zero deps, ESM, Node ≥ 20)
 
-Base: `/home/jl/onnx-wasm-perf-demo/server.js` (MIME map, traversal guard, COOP/COEP/CORP
+Adapted from the onnx-wasm-perf-demo server (MIME map, traversal guard, COOP/COEP/CORP
 headers, cache-control). Add:
 - env: `PORT`/argv[2] default 8765; `ROOT` default `web/dist` (relative to server.js);
   `STATE_DIR` default `web/state`; `SAMPLES_DIR` default `../samples` (one subdirectory per sample group).
@@ -130,7 +129,7 @@ headers, cache-control). Add:
 - `POST /api/images?name=&w=&h=` raw image bytes (Content-Type image/png|jpeg|webp) → save
   `STATE_DIR/images/<id>.<ext>` → returns image entry (boxes:[]). Limit 30 MB.
 - `POST /api/images/from-sample` body `{name}` → copy `SAMPLES_DIR/<group>/<name>` into
-  state images → returns entry (w/h from a tiny PNG/JPEG dimension parse in JS — or accept
+  state images → returns entry (w/h from a tiny PNG/JPEG dimension parse in JS, or accept
   `w,h` in the request body).
 - `GET /api/samples` → `{"items":[{"name":"x.jpg","group":"photos","url":"files/samples/photos/x.jpg"}]}`
   (the `datasets/` folder is reserved for bundled sample datasets and is not listed here).
@@ -262,7 +261,7 @@ export function computeStats(samplesMs: number[]): LatencyStats;
 export async function benchmark(fn: () => Promise<unknown>, runs: number): Promise<LatencyStats>;
 ```
 
-`device.ts` — from demo: `simdSupported, crossOriginIsolated, sabSupported, detectBrowser, detectOs, resolveWasmBinary, collectDeviceInfo()`.
+`device.ts` (from the demo): `simdSupported, crossOriginIsolated, sabSupported, detectBrowser, detectOs, resolveWasmBinary, collectDeviceInfo()`.
 
 `train.ts`
 ```ts
@@ -279,7 +278,7 @@ export function trainModel(opts: {
 }): Promise<TrainResult>; // loads images via fileUrl(), wasm from loadWasm(), handles shuffle per §1, yields between epochs
 ```
 
-`main.ts`, `annotate.ts`, `styles.css`, `index.html` — UI (owner: UI agent).
+`main.ts`, `annotate.ts`, `styles.css`, `index.html`: UI (owner: UI agent).
 `annotate.ts` must expose:
 ```ts
 export interface EditorOptions { classes: string[]; onSave: (boxes: Box[]) => void; }
@@ -289,7 +288,7 @@ export function openEditor(canvas: HTMLCanvasElement, img: HTMLImageElement, ini
 
 ## 4. Additions in round 8
 
-`head.ts` — SSDLite head math (mirrored by `server.js` `headWeightCount`):
+`head.ts`: SSDLite head math (mirrored by `server.js` `headWeightCount`):
 ```ts
 export const HEAD_FEAT = 192;            // 8×8 RGB patch, 0..1
 export function headWeightCount(nClasses: number): number; // (nClasses + 1) * 193
@@ -301,7 +300,7 @@ export function nmsPerClass(dets, iouThreshold?): Detection[];
 export function classifyProposals(rgb, proposals, weights, nClasses, conf): Detection[];
 ```
 
-`import.ts` — annotation import parsers (pure, unit-tested):
+`import.ts`: annotation import parsers (pure, unit-tested):
 ```ts
 export function parseDectJson(raw: unknown): ParsedImport;      // dataset.json shape
 export function parseCocoJson(raw: unknown): ParsedImport;      // categories/images/annotations

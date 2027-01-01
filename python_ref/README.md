@@ -1,4 +1,4 @@
-# python_ref — correctness oracle for dect-nano
+# python_ref: correctness oracle for dect-nano
 
 This directory is the **only Python in the project** (hard rule in
 `CONTRACT.md`). It is not part of the app path: the server is Node, the UI is
@@ -6,8 +6,8 @@ TypeScript/Vite, the trainer is Rust→WASM. Everything here exists to state
 what the correct dect-nano math is and to prove the WASM kernel and the
 frontend resize agree with it.
 
-Uses the workspace venv `/home/jl/dect/.venv/bin/python` (numpy + pillow
-only; no other dependencies, no pip installs).
+Requires Python 3 with `numpy` and `pillow` only (no other dependencies).
+The examples use a local `.venv`: `python3 -m venv .venv && .venv/bin/pip install numpy pillow`.
 
 ## Files
 
@@ -15,7 +15,7 @@ only; no other dependencies, no pip installs).
 |---|---|
 | `dect_ref.py` | Pure-numpy float64 reference of CONTRACT §1: xorshift32 PRNG, Glorot-uniform `init`, weight layout, conv/relu/head forward, `build_targets`, BCE + softmax CE + weighted box L1 losses/grads (`P == 0` handled), Adam, seeded Fisher-Yates shuffle, `split_train_val`, `resize_bilinear`, `decode_output` (+ per-class NMS), and the browser-equivalent training loop. `python_ref/dect_ref.py` runs a built-in self-test (PRNG, init, forward finiteness, finite-difference gradient check). |
 | `run_wasm_parity.mjs` | Dependency-free Node ESM runner. `train` mode loads `web/public/dect_wasm.wasm`, calls `init(seed, C)` and runs the exact same deterministic shuffle/batch loop with targets embedded in the fixture, calls WASM `train_step`, records per-step losses and final `get_weights`. `resize` mode evaluates the same JS `resizeBilinear(rgbU8, Win, Hin)` formula used by `web/src/image.ts` and prints the CHW array. |
-| `parity_check.py` | Builds the deterministic fixture in-process (3 random 128×72 images, 2 classes, a few normalized boxes per image), runs the numpy reference 3 epochs (batch 2, lr 1e-3, seed 0), runs the node runner on the WASM, compares per-step losses and final weights, then checks resize parity against `samples/photos/sample-03.jpg` decoded via PIL. |
+| `parity_check.py` | Builds the deterministic fixture in-process (3 random 128×72 images, 2 classes, a few normalized boxes per image), runs the numpy reference 3 epochs (batch 2, lr 1e-3, seed 0), runs the node runner on the WASM, compares per-step losses and final weights, then checks resize parity against `samples/photos/sample-03.webp` decoded via PIL. |
 | `train_cli.py` | argparse reference CLI that re-trains the site dataset (`web/state/dataset.json` + images) with the numpy reference and writes a browser-format `model.json` (`weights_b64` = standard base64 of little-endian f64 bytes). Reference-only: verifying a browser-trained model. |
 
 ## Commands
@@ -31,8 +31,8 @@ only; no other dependencies, no pip installs).
 
 # reference trainer on the site state (browser-format model.json)
 .venv/bin/python python_ref/train_cli.py \
-  --state /home/jl/dect/web/state --epochs 30 --seed 0 --batch 8 --lr 0.001 \
-  --out /home/jl/dect/web/state/model_ref.json
+  --state web/state --epochs 30 --seed 0 --batch 8 --lr 0.001 \
+  --out web/state/model_ref.json
 # (--out defaults to <state>/model_ref.json, to avoid overwriting the
 # browser's model.json)
 ```
@@ -69,9 +69,9 @@ PASS
 
 Exit codes of `parity_check.py`:
 
-* `0` — PASS (train parity + resize parity)
-* `1` — FAIL with diagnostics on stdout
-* `2` — SKIPPED because `web/public/dect_wasm.wasm` does not exist yet (resize
+* `0`: PASS (train parity + resize parity)
+* `1`: FAIL with diagnostics on stdout
+* `2`: SKIPPED because `web/public/dect_wasm.wasm` does not exist yet (resize
   parity still runs and is reported; re-run once the Rust agent has built the
   wasm).
 

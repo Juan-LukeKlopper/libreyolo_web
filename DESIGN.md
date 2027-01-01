@@ -1,6 +1,6 @@
 ---
 name: dect
-description: Browser workbench for object detection — annotate, train a tiny detector in WASM, detect
+description: Browser workbench for object detection: annotate, train a tiny detector in WASM, detect
 colors:
   hi-vis: "#ffe24b"
   hi-vis-deep: "#f6d12a"
@@ -113,11 +113,10 @@ dect looks like the kit a site surveyor carries: a hi-vis vest, a roll of hazard
 black marker and a pad of paper sheets. The interface is the marking language of the physical
 world, applied to pixels. The shell is saturated hi-vis yellow with ink black rules and type;
 the work happens on paper sheets; the photo sits on an ink stage with orange bracket marks.
-This replaces the previous warm dark "proof desk" entirely — it is not a repaint of it.
 
 The physical scene forces the palette: a phone held one-handed outdoors, in daylight, glanced
 at between shots. Hi-vis yellow reads in sunlight, ink black holds contrast on paper, and the
-orange mark is reserved for the one thing the user is acting on — the primary button, the
+orange mark is reserved for the one thing the user is acting on: the primary button, the
 selected tab, the active slider thumb, the bounding box they just drew.
 
 **Key Characteristics:**
@@ -195,8 +194,8 @@ Everything else is a single column of full-bleed bands separated by 2–3px ink 
 
 ## Elevation & Depth
 
-No shadows anywhere. Depth comes from three flat grounds — hi-vis shell, paper sheet, ink
-stage — each separated by a 2–3px ink rule. The only overlay is the mobile source sheet and the
+No shadows anywhere. Depth comes from three flat grounds (hi-vis shell, paper sheet, ink
+stage), each separated by a 2–3px ink rule. The only overlay is the mobile source sheet and the
 full-screen editor, both signalled by a 3px ink top border rather than a shadow.
 
 ## Shapes
@@ -269,7 +268,7 @@ a light loss chart (orange training, blue validation) and a hi-vis success card.
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep the shell hi-vis and the work on paper — that contrast is the system.
+- **Do** keep the shell hi-vis and the work on paper. That contrast is the system.
 - **Do** reserve `#ff4d00` for the live decision: primary action, focus, selection, marks.
 - **Do** keep every touch target at 44px or taller on phones and every functional label at
   11px or larger.
@@ -280,8 +279,7 @@ a light loss chart (orange training, blue validation) and a hi-vis success card.
   region.
 
 ### Don't:
-- **Don't** reintroduce the warm dark proof-desk palette or any dark-mode chrome beyond the
-  ink stage.
+- **Don't** add dark-mode chrome beyond the ink stage.
 - **Don't** round corners, add shadows, glows, glass or gradient text.
 - **Don't** put hover-only affordances on controls that matter on touch.
 - **Don't** use monospace outside coordinates, logs and code.

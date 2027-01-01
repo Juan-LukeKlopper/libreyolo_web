@@ -10,7 +10,7 @@ a few normalized boxes per image), runs the numpy reference for 3 epochs
 and compares per-step losses and final weights (assert max |delta| <= 1e-6).
 
 Also checks bilinear resize parity: decodes
-samples/photos/sample-03.jpg via PIL to RGB, computes
+samples/photos/sample-03.webp via PIL to RGB, computes
 dect_ref.resize_bilinear, runs the JS resizeBilinear through the same node
 script in "resize" mode, and asserts max |delta| <= 1e-12.
 
@@ -41,7 +41,7 @@ sys.path.insert(0, str(HERE))
 import dect_ref as R  # noqa: E402
 
 DEFAULT_WASM = ROOT / "web" / "public" / "dect_wasm.wasm"
-SAMPLE_IMAGE = ROOT / "samples" / "photos" / "sample-03.jpg"
+SAMPLE_IMAGE = ROOT / "samples" / "photos" / "sample-03.webp"
 RUNNER = HERE / "run_wasm_parity.mjs"
 
 TRAIN_TOL = 1e-6
