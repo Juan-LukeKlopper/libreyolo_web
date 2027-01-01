@@ -325,6 +325,28 @@
 
             <p class="status-text" id="dataset-status" role="status" aria-live="polite"></p>
 
+            <div
+              id="dataset-import-zone"
+              class="dropzone import-zone"
+              role="button"
+              tabindex="0"
+              aria-describedby="dataset-import-hint"
+            >
+              <span class="dropzone-title">Import annotated data</span>
+              <span class="dropzone-sub" id="dataset-import-hint">
+                Drop files or tap: YOLO .txt + images, COCO JSON + images, or a dataset.json export
+              </span>
+            </div>
+            <input
+              type="file"
+              id="dataset-import-files"
+              class="file-input"
+              accept=".json,.txt,.names,image/*"
+              multiple
+              aria-label="Choose files to import"
+            />
+            <p class="status-text" id="dataset-import-status" role="status" aria-live="polite"></p>
+
             <div id="dataset-samples-panel" class="samples-panel" hidden>
               <div class="samples-panel-head">
                 <span class="input-label">Tap a sample to add</span>
@@ -425,6 +447,16 @@
               <button id="class-add-btn" class="primary" type="button">Add class</button>
             </div>
           </div>
+
+          <div class="block handoff-block" id="dataset-next-block">
+            <div class="handoff-copy">
+              <span class="empty-cap">Next step</span>
+              <p class="handoff-title" id="dataset-next-copy">Annotate images to unlock training</p>
+            </div>
+            <button id="dataset-next-train" class="primary handoff-btn" type="button" disabled>
+              Next: Train a model <span aria-hidden="true">→</span>
+            </button>
+          </div>
         </section>
 
         <!-- ================================================================ -->
@@ -481,12 +513,41 @@
           <div class="block">
             <div class="col-head">
               <div>
-                <h2>Train dect-nano</h2>
+                <h2>Train a model</h2>
                 <p class="section-copy">
-                  Tiny custom detector trained in the browser with the Rust/WASM kernel.
+                  Pick what to train, then set the hyperparameters.
                 </p>
               </div>
             </div>
+
+            <fieldset class="model-picker">
+              <legend class="field-label">Model to train</legend>
+              <label class="model-option">
+                <input type="radio" name="train-model" id="train-model-dect" value="dect-nano" checked />
+                <span class="model-option-body">
+                  <span class="model-option-name">dect-nano</span>
+                  <span class="model-option-desc">
+                    Tiny detector trained from scratch in WASM. Fast, fully offline, and exportable as
+                    custom.onnx.
+                  </span>
+                </span>
+              </label>
+              <label class="model-option">
+                <input type="radio" name="train-model" id="train-model-ssdlite" value="ssdlite-head" />
+                <span class="model-option-body">
+                  <span class="model-option-name">SSDLite + trained head</span>
+                  <span class="model-option-desc">
+                    Keeps SSDLite's frozen COCO backbone and its boxes, and trains a small classifier
+                    on your annotated boxes. On Detect it labels the regions SSDLite proposes, so it
+                    can only find what SSDLite proposes.
+                  </span>
+                </span>
+              </label>
+            </fieldset>
+            <p class="note" id="train-model-note">
+              dect-nano trains a 6,296-weight grid detector with the Rust/WASM kernel; weights are
+              saved as model.json after training.
+            </p>
 
             <div class="config-fields train-fields">
               <label class="field">
@@ -551,18 +612,86 @@
             </div>
 
             <div class="chart-wrap">
+              <div class="chart-toolbar">
+                <label class="chart-toggle">
+                  <input type="checkbox" id="chart-show-history" checked />
+                  <span>Keep previous runs on the chart</span>
+                </label>
+                <span class="muted small">Tap, hover or arrow-key the chart to inspect points</span>
+              </div>
               <canvas
                 id="train-chart"
                 width="720"
                 height="240"
+                tabindex="0"
                 role="img"
-                aria-label="Training loss chart: training loss and validation loss per epoch"
+                aria-label="Training loss chart: current run loss, validation loss, best point and previous runs. Use the left and right arrow keys to move between epochs and up and down to change runs."
+                aria-describedby="chart-readout"
               ></canvas>
               <p class="muted small chart-legend">
-                <span class="legend-loss">training loss</span>
-                <span class="legend-val">validation loss</span>
+                <span class="legend-current">current run loss</span>
+                <span class="legend-val">current val loss</span>
+                <span class="legend-best">best point</span>
+                <span class="legend-past">previous runs</span>
+              </p>
+              <p class="chart-readout mono" id="chart-readout" role="status" aria-live="polite">
+                No run selected.
               </p>
             </div>
+
+            <section class="run-panel" id="run-panel" aria-labelledby="run-panel-title">
+              <div class="col-head">
+                <div>
+                  <h3 id="run-panel-title">Run history</h3>
+                  <p class="section-copy">
+                    Saved with hyperparameters and losses so you can compare runs and reload a model.
+                  </p>
+                </div>
+                <span class="muted small" id="run-count">0 runs</span>
+              </div>
+              <p class="muted small" id="run-empty">
+                No runs yet. Train a model and it will be listed here.
+              </p>
+              <ul id="run-list" class="run-list" aria-label="Training runs"></ul>
+              <div id="run-detail" class="run-detail" hidden></div>
+              <details class="run-table-details" id="run-table-details">
+                <summary>Run data tables</summary>
+                <div class="table-wrap" tabindex="0" role="group" aria-label="Run summary table, scrollable">
+                  <table id="run-summary-table" aria-label="Run summary">
+                    <caption class="sr-only">
+                      Runs with model kind, hyperparameters, best epoch and best loss
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th>Run</th>
+                        <th>Model</th>
+                        <th class="num">Epochs</th>
+                        <th class="num">LR</th>
+                        <th class="num">Batch</th>
+                        <th class="num">Seed</th>
+                        <th class="num">Best epoch</th>
+                        <th class="num">Best loss</th>
+                      </tr>
+                    </thead>
+                    <tbody id="run-summary-body"></tbody>
+                  </table>
+                </div>
+                <div class="table-wrap" tabindex="0" role="group" aria-label="Per-epoch loss table, scrollable">
+                  <table id="run-points-table" aria-label="Selected run per-epoch losses">
+                    <caption class="sr-only">Per-epoch losses for the selected run</caption>
+                    <thead>
+                      <tr>
+                        <th>Run</th>
+                        <th class="num">Epoch</th>
+                        <th class="num">Train loss</th>
+                        <th class="num">Val loss</th>
+                      </tr>
+                    </thead>
+                    <tbody id="run-points-body"></tbody>
+                  </table>
+                </div>
+              </details>
+            </section>
 
             <div class="train-log" id="train-log" aria-label="Training log"></div>
 

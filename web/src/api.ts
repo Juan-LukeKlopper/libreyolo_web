@@ -1,4 +1,4 @@
-import type { AppState, DatasetImage, ModelFile, ModelSummary } from './types';
+import type { AppState, DatasetImage, ModelFile, ModelSummary, RunRecord } from './types';
 
 // Every URL the client builds is relative to the page's directory so the app
 // works at `/` and under a path prefix such as `/dect/`.
@@ -204,6 +204,8 @@ async function ensureLocalUrl(file: string): Promise<string> {
 
 function localSummary(m: ModelFile): ModelSummary {
   return {
+    kind: m.kind,
+    run_id: m.run_id,
     classes: m.classes,
     n_classes: m.n_classes,
     epochs: m.epochs,
@@ -361,6 +363,30 @@ export async function deleteModel(): Promise<void> {
     return;
   }
   await idbDelete('kv', 'model');
+}
+
+export async function getRuns(): Promise<RunRecord[]> {
+  if ((await backend()) === 'server') {
+    const res = await fetch(apiUrl('api/runs'));
+    if (res.status === 404) return [];
+    const parsed = await expectJson<{ items?: RunRecord[] }>(res, 'GET api/runs');
+    return Array.isArray(parsed.items) ? parsed.items : [];
+  }
+  const stored = await idbGet<RunRecord[]>('kv', 'runs');
+  return Array.isArray(stored) ? stored : [];
+}
+
+export async function putRuns(runs: RunRecord[]): Promise<void> {
+  if ((await backend()) === 'server') {
+    const res = await fetch(apiUrl('api/runs'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: runs }),
+    });
+    await expectOk(res, 'PUT api/runs');
+    return;
+  }
+  await idbSet('kv', 'runs', runs);
 }
 
 export interface BundledDataset {

@@ -255,3 +255,63 @@ runs end to end with **zero server**:
   and the trained model (badge `Custom model: 3 classes · 150 epochs`); 0 console errors, no
   horizontal scroll; 360×800 checked; axe-core 0 violations in both static and server modes.
   Local `server.js` mode re-verified (flag injected, full example run clean).
+
+## Round 7 (2027-01-01): asset pass — first load 834 KB → 193 KB
+
+Measured at 390×844 against `python3 -m http.server` (no compression), first paint requests only:
+
+| asset | before | after |
+| --- | --- | --- |
+| total first load | 833,993 B | 193,385 B (−77%) |
+| index.html | 23.5 KB (5.0 gz / 4.2 br) | same |
+| JS bundle | 73.3 KB (24.7 gz / 21.8 br) | 74.6 KB (25 gz / 22 br) |
+| CSS | 26.3 KB (6.0 gz / 5.3 br) | 26.3 KB |
+| fonts (5 woff2) | 132 KB | 74.8 KB |
+| sample photos | 2,058 KB PNG | 539 KB WebP |
+| sample dataset images | 5,041 KB PNG | 139 KB WebP |
+
+- `vendor/ort.min.js` is no longer a blocking `<script>`; `initOrt()` (`web/src/ort.ts`) injects
+  it on first detect/train use. ORT's wasm (`ort-wasm-simd*.wasm`, 10.6 MB each, 2.9 MB gz / 1.9 MB br)
+  and the 49.7 MB LibreYOLO26 ONNX now load only when a detector actually runs — never on first paint.
+- Fonts subset with `pyftsubset` (Barlow 400/600/700, Barlow Condensed 700/800; Barlow 500 dropped).
+- Removed unused `vendor/ort-wasm.wasm`, `vendor/ort-wasm-threaded.wasm` (9.9 MB each),
+  `model/ssdlite_mobilenet_v2_coco_int8.onnx` (7.8 MB) and `public/test` (1.5 MB); Vite sourcemaps off.
+- `web/public` + `web/dist`: 124 MB → 89 MB (models 67 MB, ort 22 MB).
+- Re-verified after the pass: build clean, vitest 56/56, static + server flows, axe 0.
+
+## Round 8 (2027-01-01): dataset hand-off, SSDLite head, import, run history
+
+- **Dataset → Train hand-off**: a dark "Next step" block closes the Dataset tab with the readiness
+  line (`16 images · 38 boxes · 3 classes ready to train`) and a primary `Next: Train a model →`
+  button (disabled until there is ≥1 class and ≥1 box) that switches to Train and focuses the view.
+- **Model picker in Train**: `dect-nano` (existing Rust/WASM detector) or `SSDLite + trained head`.
+  SSDLite's frozen COCO graph proposes boxes on every training image; ground-truth boxes become
+  class patches and low-overlap proposals become background patches, then a softmax head over an
+  8×8 RGB descriptor (192 features, one row per class + background) trains in JS with Adam using the
+  same epochs / lr / batch / seed fields. Saved as `model.json` with `kind: "ssdlite-head"` and
+  `weight_count = (C+1)·193`. On Detect the custom mode runs SSDLite proposals → head → per-class
+  NMS, the Detector dropdown reads `Custom model · SSDLite head`, and the badge carries the kind.
+  Measured on the bundled dataset (60 epochs, val loss 0.0019): scene-02 → `ball 0.998`,
+  `cone 0.995`. Recall is bounded by SSDLite's proposals — it does not propose the crate, so no
+  crate is reported. `custom.onnx` export stays dect-nano only.
+- **Annotated dataset import**: a drop/tap zone in Dataset accepts YOLO `.txt` labels + images
+  (+ optional `classes.txt` / `obj.names`), a COCO JSON + images, or a `dataset.json` export.
+  Parsed in `web/src/import.ts` (normalized YOLO boxes converted to pixels, COCO `xywh` converted
+  and clamped, declared sizes rescaled to the real file when they differ); classes merge into the
+  dataset by name; the status line reports `Imported N images · M boxes · K classes from <format>`
+  plus warnings. Works in server mode and in static IndexedDB mode.
+- **Run history + comparison chart**: every run is stored with hyperparameters, both loss curves,
+  best epoch/value and its full model payload — `GET/PUT /api/runs` (`state/runs.json`) in server
+  mode, IndexedDB `kv.runs` in static mode — capped at 12, surviving reloads.
+  The chart keeps previous runs on top of the current one behind a checkbox (grey dashed), draws the
+  current run in orange (train) and blue (val), and marks the best point of the current/selected
+  run with a green diamond + `best eN`. Hover, tap, or the keyboard (←/→ epoch, ↑/↓ run, Shift = 10
+  epochs, Home/End) inspects points; the readout lists run, epoch, loss, val loss, lr, batch, seed
+  and model kind. The run list/detail panel restores any run onto Detect with **Load this model**
+  (or removes it), and a `<details>` block exposes run-summary and per-epoch tables for screen
+  readers.
+- **Verification**: `npm run build` clean, vitest 76 tests (13 import + 12 head added), 390×844 and
+  1280×860 renders, server and static e2e runs of the whole flow (sample load → hand-off → 2 runs →
+  load older run → SSDLite head run → detect with head → 3-format import → reload persistence),
+  0 console errors, no horizontal overflow, axe-core 0 violations across 10 states × 2 viewports in
+  both modes, touch annotation e2e unchanged and passing.

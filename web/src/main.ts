@@ -6,19 +6,23 @@ import {
   fileUrl,
   getDatasets,
   getModel,
+  getRuns,
   getSamples,
   getState,
   holdoutUrl,
   initStorage,
   loadSampleDataset,
   putDataset,
+  putRuns,
   saveModel,
   uploadImage,
 } from './api';
 import { benchmark } from './benchmark';
 import { classChipColors, drawBaseDetections, drawBoxes } from './detection';
 import { crossOriginIsolated, sabSupported, simdSupported } from './device';
-import { loadImageFromFile, loadImageFromUrl } from './image';
+import { boxFeatures, classifyProposals, dedupeProposals, trainHead } from './head';
+import { classNamesFromText, parseCocoJson, parseDectJson, parseYoloLabels } from './import';
+import { imageToRgb, loadImageFromFile, loadImageFromUrl } from './image';
 import { buildDectOnnx } from './onnx';
 import { createBaseRunner, createCustomRunner, detectCustom } from './ort';
 import { splitTrainVal, trainModel } from './train';
@@ -28,6 +32,9 @@ import './styles.css';
 
 import type { EditorHandle } from './annotate';
 import type { BaseRunner, CustomRunner } from './ort';
+import type { HeadSample } from './head';
+import type { YoloLabelFile } from './import';
+import type { Proposal } from './head';
 import type { TrainParams, TrainProgress, TrainResult } from './train';
 import type { YoloRunner } from './yolo';
 import type {
@@ -38,7 +45,9 @@ import type {
   Detection,
   LatencyStats,
   ModelFile,
+  ModelKind,
   ModelSummary,
+  RunRecord,
 } from './types';
 
 // ---------------------------------------------------------------------------
@@ -196,6 +205,11 @@ const editorSaveStatus = byId<HTMLSpanElement>('editor-save-status');
 const editorCanvas = byId<HTMLCanvasElement>('editor-canvas');
 const editorBoxList = byId<HTMLDivElement>('editor-box-list');
 const datasetLoadSampleBtn = byId<HTMLButtonElement>('dataset-load-sample');
+const datasetImportZone = byId<HTMLDivElement>('dataset-import-zone');
+const datasetImportFiles = byId<HTMLInputElement>('dataset-import-files');
+const datasetImportStatus = byId<HTMLParagraphElement>('dataset-import-status');
+const datasetNextTrainBtn = byId<HTMLButtonElement>('dataset-next-train');
+const datasetNextCopy = byId<HTMLParagraphElement>('dataset-next-copy');
 
 // Train
 const trainStatImages = byId<HTMLDivElement>('train-stat-images');
@@ -228,6 +242,17 @@ const trainOpenDetectBtn = byId<HTMLButtonElement>('train-open-detect');
 const trainDownloadOnnxBtn = byId<HTMLButtonElement>('train-download-onnx');
 const trainLoadSampleBtn = byId<HTMLButtonElement>('train-load-sample');
 const trainCompareBtn = byId<HTMLButtonElement>('train-compare');
+const trainModelDect = byId<HTMLInputElement>('train-model-dect');
+const trainModelSsdlite = byId<HTMLInputElement>('train-model-ssdlite');
+const trainModelNote = byId<HTMLParagraphElement>('train-model-note');
+const chartShowHistoryInput = byId<HTMLInputElement>('chart-show-history');
+const chartReadout = byId<HTMLParagraphElement>('chart-readout');
+const runCountEl = byId<HTMLSpanElement>('run-count');
+const runEmptyEl = byId<HTMLParagraphElement>('run-empty');
+const runListEl = byId<HTMLUListElement>('run-list');
+const runDetailEl = byId<HTMLDivElement>('run-detail');
+const runSummaryBody = byId<HTMLTableSectionElement>('run-summary-body');
+const runPointsBody = byId<HTMLTableSectionElement>('run-points-body');
 
 // ---------------------------------------------------------------------------
 // Application state
@@ -274,7 +299,8 @@ function renderModelBadge(): void {
   const model = state.model;
   if (model) {
     const n = typeof model.n_classes === 'number' ? model.n_classes : model.classes.length;
-    modelBadge.textContent = `Custom model: ${n} classes · ${model.epochs} epochs`;
+    const kindLabel = modelKind(model) === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano';
+    modelBadge.textContent = `Custom model: ${n} classes · ${model.epochs} epochs · ${kindLabel}`;
     modelBadge.className = 'badge ok';
     modelBadge.title = `created ${model.created} · seed ${model.seed} · lr ${model.lr} · batch ${model.batch} · weights ${model.weight_count}`;
   } else {
@@ -495,12 +521,27 @@ function renderTrainStats(): void {
   updateTrainControls();
 }
 
+function renderHandoff(): void {
+  const ready = state.images.length > 0 && totalBoxes() > 0 && state.classes.length > 0;
+  datasetNextTrainBtn.disabled = !ready || trainRunning;
+  if (ready) {
+    datasetNextCopy.textContent = `${plural(state.images.length, 'image')} · ${plural(totalBoxes(), 'box', 'boxes')} · ${plural(state.classes.length, 'class', 'classes')} ready to train`;
+  } else if (state.images.length === 0) {
+    datasetNextCopy.textContent = 'Add photos or load the sample dataset first';
+  } else if (totalBoxes() === 0) {
+    datasetNextCopy.textContent = 'Annotate at least one box in the editor';
+  } else {
+    datasetNextCopy.textContent = 'Add at least one class';
+  }
+}
+
 function refreshDatasetViews(): void {
   renderClassChips();
   renderDatasetSummary();
   renderDatasetGrid();
   renderDetectDatasetThumbs();
   renderTrainStats();
+  renderHandoff();
 }
 
 // ---------------------------------------------------------------------------
@@ -633,6 +674,156 @@ async function addImageFiles(files: File[], statusEl: HTMLElement): Promise<void
     statusEl.textContent = errors[0] ?? 'No images added.';
   }
   if (errors.length > 0) showBanner(`Image upload failed:\n${errors.join('\n')}`);
+}
+
+// ---------------------------------------------------------------------------
+// Annotated dataset import (YOLO txt, COCO JSON, dataset.json)
+// ---------------------------------------------------------------------------
+function extOf(name: string): string {
+  const i = name.lastIndexOf('.');
+  return i >= 0 ? name.slice(i + 1).toLowerCase() : '';
+}
+
+const IMAGE_IMPORT_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']);
+
+async function handleImportFiles(files: File[]): Promise<void> {
+  if (files.length === 0) return;
+  const imageFiles = files.filter(
+    (f) => f.type.startsWith('image/') || IMAGE_IMPORT_EXTS.has(extOf(f.name)),
+  );
+  const jsonFiles = files.filter((f) => extOf(f.name) === 'json');
+  const txtFiles = files.filter((f) => extOf(f.name) === 'txt' || extOf(f.name) === 'names');
+  const imageByName = new Map<string, File>();
+  for (const f of imageFiles) imageByName.set(f.name.toLowerCase(), f);
+
+  datasetImportStatus.textContent = 'Reading import files…';
+  try {
+    let parsed;
+    if (jsonFiles.length > 0) {
+      const jsonFile = jsonFiles[0] as File;
+      let raw: unknown;
+      try {
+        raw = JSON.parse(await jsonFile.text());
+      } catch {
+        throw new Error(`${jsonFile.name} is not valid JSON`);
+      }
+      const probe = raw as { annotations?: unknown; categories?: unknown } | null;
+      if (probe && Array.isArray(probe.annotations) && Array.isArray(probe.categories)) {
+        parsed = parseCocoJson(raw);
+      } else {
+        parsed = parseDectJson(raw);
+      }
+    } else if (txtFiles.length > 0) {
+      const labels: YoloLabelFile[] = [];
+      let classesText: string | null = null;
+      for (const f of txtFiles) {
+        const lower = f.name.toLowerCase();
+        const text = await f.text();
+        if (lower === 'classes.txt' || lower === 'obj.names' || lower === 'classes.names') {
+          classesText = text;
+        } else {
+          labels.push({ name: f.name, text });
+        }
+      }
+      if (labels.length === 0) {
+        throw new Error('Only a classes file was found; add the YOLO .txt label files and images.');
+      }
+      const dims: Record<string, { w: number; h: number }> = {};
+      for (const [name, f] of imageByName) {
+        try {
+          const imgEl = await loadImageFromFile(f);
+          const w = imgEl.naturalWidth || imgEl.width;
+          const h = imgEl.naturalHeight || imgEl.height;
+          if (w > 0 && h > 0) dims[name] = { w, h };
+        } catch {
+          // Unreadable image; parseYoloLabels reports it as a missing match.
+        }
+      }
+      const classes = classesText ? classNamesFromText(classesText) : [];
+      parsed = parseYoloLabels(labels, classes, dims);
+    } else {
+      throw new Error(
+        'Add a JSON file (COCO or dataset.json) or YOLO .txt labels together with the images.',
+      );
+    }
+
+    const mergedClasses = [...state.classes];
+    const classIndex = (name: string): number => {
+      let idx = mergedClasses.indexOf(name);
+      if (idx < 0) {
+        mergedClasses.push(name);
+        idx = mergedClasses.length - 1;
+      }
+      return idx;
+    };
+    const classMap = parsed.classes.map((c) => classIndex(c));
+    const warnings: string[] = [...parsed.warnings];
+    let imported = 0;
+    let boxesAdded = 0;
+    let missingImages = 0;
+
+    for (const item of parsed.items) {
+      datasetImportStatus.textContent = `Importing ${item.name}…`;
+      const file = imageByName.get(item.name.toLowerCase());
+      if (!file) {
+        missingImages++;
+        continue;
+      }
+      try {
+        const imgEl = await loadImageFromFile(file);
+        const dw = imgEl.naturalWidth || imgEl.width;
+        const dh = imgEl.naturalHeight || imgEl.height;
+        if (!(dw > 0) || !(dh > 0)) throw new Error('could not read image dimensions');
+        let boxes = item.boxes;
+        if (item.w > 0 && item.h > 0 && (Math.abs(item.w - dw) > 1 || Math.abs(item.h - dh) > 1)) {
+          const sx = dw / item.w;
+          const sy = dh / item.h;
+          boxes = boxes.map((b) => ({ cls: b.cls, x1: b.x1 * sx, y1: b.y1 * sy, x2: b.x2 * sx, y2: b.y2 * sy }));
+        }
+        const entry = await uploadImage(file, dw, dh);
+        entry.boxes = boxes
+          .map((b) => ({
+            cls: classMap[b.cls] ?? 0,
+            x1: Math.max(0, Math.min(dw, b.x1)),
+            y1: Math.max(0, Math.min(dh, b.y1)),
+            x2: Math.max(0, Math.min(dw, b.x2)),
+            y2: Math.max(0, Math.min(dh, b.y2)),
+          }))
+          .filter((b) => b.x2 - b.x1 >= 1 && b.y2 - b.y1 >= 1);
+        boxesAdded += entry.boxes.length;
+        state.images.push(entry);
+        imported++;
+      } catch (e) {
+        warnings.push(`${item.name}: ${errorMessage(e)}`);
+      }
+    }
+    state.classes = mergedClasses;
+    if (imported > 0) {
+      refreshDatasetViews();
+      markDatasetChanged();
+    }
+    const fmtLabel =
+      parsed.format === 'coco' ? 'COCO JSON' : parsed.format === 'yolo' ? 'YOLO labels' : 'dataset.json';
+    let msg = `Imported ${plural(imported, 'image')} · ${plural(boxesAdded, 'box', 'boxes')} · ${plural(state.classes.length, 'class', 'classes')} from ${fmtLabel}.`;
+    if (missingImages > 0) msg += ` ${missingImages} image(s) had no file in the drop.`;
+    if (warnings.length > 0) msg += ` ${warnings.length} warning(s): ${warnings[0]}`;
+    datasetImportStatus.textContent = msg;
+    if (imported === 0) {
+      showBanner(`Import found nothing usable. ${warnings[0] ?? 'Check that images and labels are named alike.'}`);
+    }
+  } catch (e) {
+    const msg = errorMessage(e);
+    datasetImportStatus.textContent = `Import failed: ${msg}`;
+    showBanner(`Import failed: ${msg}`);
+  }
+}
+
+function syncTrainModelNote(): void {
+  const kind: ModelKind = trainModelSsdlite.checked ? 'ssdlite-head' : 'dect-nano';
+  trainModelNote.textContent =
+    kind === 'ssdlite-head'
+      ? 'SSDLite + trained head: SSDLite proposes boxes on every image (a few seconds each), then a softmax head is trained on your annotated patches plus background proposals. On Detect it labels the boxes SSDLite proposes with your classes.'
+      : 'dect-nano trains a 6,296-weight grid detector with the Rust/WASM kernel; weights are saved as model.json after training.';
 }
 
 // ---------------------------------------------------------------------------
@@ -1071,6 +1262,7 @@ let yoloRunnerPromise: Promise<YoloRunner> | null = null;
 function invalidateCustomRunner(): void {
   modelGeneration++;
   customRunnerPromise = null;
+  headCache = null;
   if (currentMode() === 'custom' && detectRunning) {
     detectRunToken++;
     detectRunning = false;
@@ -1116,6 +1308,54 @@ async function ensureCustomRunner(): Promise<CustomRunner> {
     if (customRunnerPromise === task) customRunnerPromise = null;
     throw e;
   }
+}
+
+let headCache: { generation: number; weights: Float64Array; nClasses: number } | null = null;
+
+function modelKind(model: ModelSummary | ModelFile | null): ModelKind {
+  return model?.kind === 'ssdlite-head' ? 'ssdlite-head' : 'dect-nano';
+}
+
+async function loadHead(): Promise<{ weights: Float64Array; nClasses: number }> {
+  const generation = modelGeneration;
+  if (headCache && headCache.generation === generation) return headCache;
+  const modelFile = await getModel();
+  if (modelKind(modelFile) !== 'ssdlite-head') {
+    throw new Error('The saved model is not an SSDLite head.');
+  }
+  const weights = decodeWeightsB64(modelFile.weights_b64, modelFile.weight_count);
+  if (generation !== modelGeneration) {
+    throw new Error('Model changed while loading; please retry.');
+  }
+  const cache = { generation, weights, nClasses: modelFile.n_classes };
+  headCache = cache;
+  return cache;
+}
+
+/** SSDLite proposes boxes, the trained head labels each proposal with our classes. */
+async function detectWithHead(img: HTMLImageElement, conf: number): Promise<Detection[]> {
+  const model = state.model;
+  if (!model) throw new Error('No custom model available.');
+  const head = await loadHead();
+  const runner = await ensureBaseRunner();
+  const proposals = await runner.detect(img);
+  const { data, w, h } = imageToRgb(img);
+  return classifyProposals(
+    { data, w, h },
+    dedupeProposals(proposals.map((p) => ({ score: p.score, box: p.box }))),
+    head.weights,
+    head.nClasses,
+    conf,
+  );
+}
+
+/** Run the custom model whatever its kind (dect-nano ONNX run or SSDLite head). */
+async function runCustomDetect(img: HTMLImageElement, conf: number): Promise<Detection[]> {
+  const model = state.model;
+  if (!model) throw new Error('No custom model available.');
+  if (modelKind(model) === 'ssdlite-head') return detectWithHead(img, conf);
+  const runner = await ensureCustomRunner();
+  return detectCustom(runner, img, model.n_classes, conf);
 }
 
 async function ensureBaseRunner(): Promise<BaseRunner> {
@@ -1172,7 +1412,10 @@ function syncDetectButtons(): void {
 function syncModeSelect(): void {
   const hasModel = state.model !== null;
   for (const opt of Array.from(detectModeSelect.options)) {
-    if (opt.value === 'custom') opt.disabled = !hasModel;
+    if (opt.value === 'custom') {
+      opt.disabled = !hasModel;
+      opt.textContent = `Custom model · ${state.model && modelKind(state.model) === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano'}`;
+    }
   }
   if (!hasModel && detectModeSelect.value === 'custom') {
     detectModeSelect.value = 'base-yolo';
@@ -1267,15 +1510,17 @@ async function runDetect(): Promise<void> {
 
   try {
     if (mode === 'custom') {
-      if (customRunner === null) {
-        detectStatus.innerHTML =
-          '<span class="spinner" aria-hidden="true"></span>loading custom model…';
-      }
-      const runner = await ensureCustomRunner();
-      if (token !== detectRunToken) return;
       const model = state.model;
       if (!model) throw new Error('No custom model available.');
-      const detections = await detectCustom(runner, img, model.n_classes, conf);
+      const kind = modelKind(model);
+      if (kind === 'dect-nano' && customRunner === null) {
+        detectStatus.innerHTML =
+          '<span class="spinner" aria-hidden="true"></span>loading custom model…';
+      } else if (kind === 'ssdlite-head') {
+        detectStatus.innerHTML =
+          '<span class="spinner" aria-hidden="true"></span>loading SSDLite + head…';
+      }
+      const detections = await runCustomDetect(img, conf);
       const ms = performance.now() - started;
       if (token !== detectRunToken || detectImg !== img) return;
       detectCanvas.width = img.naturalWidth || img.width;
@@ -1286,7 +1531,7 @@ async function runDetect(): Promise<void> {
         'aria-label',
         `Detection preview of ${sourceLabel(detectSource)} · ${plural(detections.length, 'detection')}`,
       );
-      detectLatency.textContent = `${fmtNum(ms)} ms · custom dect-nano · ${plural(detections.length, 'detection')}`;
+      detectLatency.textContent = `${fmtNum(ms)} ms · custom ${kind === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano'} · ${plural(detections.length, 'detection')}`;
       detectStatus.textContent = `done in ${fmtNum(ms)} ms`;
     } else if (mode === 'base-yolo') {
       if (yoloRunner === null) {
@@ -1367,9 +1612,11 @@ async function runDetectBenchmark(): Promise<void> {
   try {
     if (mode === 'custom') {
       if (!model) return;
-      const runner = await ensureCustomRunner();
-      const nClasses = model.n_classes;
-      const stats = await benchmark(() => detectCustom(runner, img, nClasses, conf), 10);
+      const kind = modelKind(model);
+      const stats =
+        kind === 'ssdlite-head'
+          ? await benchmark(() => detectWithHead(img, conf), 3)
+          : await benchmark(() => runCustomDetect(img, conf), 10);
       detectBenchResult.textContent = formatLatencyStats(stats);
     } else if (mode === 'base-yolo') {
       const runner = await ensureYoloRunner();
@@ -1480,10 +1727,8 @@ async function runCompare(): Promise<void> {
   try {
     const yolo = await ensureYoloRunner();
     const baseDets = await yolo.detect(img, conf);
-    const runner = await ensureCustomRunner();
-    const model = state.model;
-    if (!model) throw new Error('No custom model available.');
-    const customDets = await detectCustom(runner, img, model.n_classes, conf);
+    if (!state.model) throw new Error('No custom model available.');
+    const customDets = await runCustomDetect(img, conf);
     const w = img.naturalWidth || img.width || 640;
     const h = img.naturalHeight || img.height || 400;
     compareBaseCanvas.width = w;
@@ -1574,6 +1819,9 @@ function updateTrainControls(): void {
   trainCancelBtn.disabled = !trainRunning;
   trainDeleteModelBtn.hidden = state.model === null;
   trainDeleteModelBtn.disabled = trainRunning || state.model === null;
+  trainDownloadOnnxBtn.disabled =
+    trainRunning || state.model === null || modelKind(state.model) === 'ssdlite-head';
+  renderHandoff();
 
   trainLoadSampleBtn.hidden = trainRunning || (!noClasses && !noBoxes);
 
@@ -1648,15 +1896,142 @@ function appendTrainLog(p: TrainProgress): void {
   trainLog.scrollTop = trainLog.scrollHeight;
 }
 
-function drawLossChart(losses: number[], valLosses: number[]): void {
+// ---------------------------------------------------------------------------
+// Loss chart: current run, previous runs, best point, interaction
+// ---------------------------------------------------------------------------
+interface ChartSeries {
+  id: string;
+  label: string;
+  kind: 'current' | 'history';
+  loss: number[];
+  val: number[];
+  record?: RunRecord;
+  best: { epoch: number; value: number; metric: 'val_loss' | 'loss' } | null;
+}
+
+interface ChartGeometry {
+  padL: number;
+  padT: number;
+  plotW: number;
+  plotH: number;
+  n: number;
+  xFor: (i: number) => number;
+  yFor: (v: number) => number;
+}
+
+const CHART = { padL: 56, padR: 18, padT: 14, padB: 30 };
+const MAX_RUNS = 12;
+
+let runs: RunRecord[] = [];
+let chartSeries: ChartSeries[] = [];
+let chartGeom: ChartGeometry | null = null;
+let liveSeries: { id: string; loss: number[]; val: number[] } | null = null;
+let chartSel: { id: string; epoch: number } | null = null;
+let chartHover: { id: string; epoch: number } | null = null;
+let chartShowHistory = true;
+
+function bestPoint(
+  loss: number[],
+  valLoss: number[],
+): { epoch: number; value: number; metric: 'val_loss' | 'loss' } | null {
+  const useVal = valLoss.some((v) => Number.isFinite(v) && v > 0);
+  const src = useVal ? valLoss : loss;
+  let bestIdx = -1;
+  let bestVal = Infinity;
+  for (let i = 0; i < src.length; i++) {
+    const v = src[i];
+    if (v === undefined || !Number.isFinite(v)) continue;
+    if (useVal && v <= 0) continue;
+    if (v < bestVal) {
+      bestVal = v;
+      bestIdx = i;
+    }
+  }
+  if (bestIdx < 0 || !Number.isFinite(bestVal)) return null;
+  return { epoch: bestIdx + 1, value: bestVal, metric: useVal ? 'val_loss' : 'loss' };
+}
+
+function runLabel(rec: RunRecord): string {
+  const idx = runs.findIndex((r) => r.id === rec.id);
+  if (idx >= 0) return `Run ${runs.length - idx}`;
+  return `Run ${rec.created.slice(11, 16)}`;
+}
+
+function buildChartSeries(): ChartSeries[] {
+  const out: ChartSeries[] = [];
+  let currentId: string | null = null;
+  if (liveSeries) {
+    out.push({
+      id: liveSeries.id,
+      label: 'Current run',
+      kind: 'current',
+      loss: liveSeries.loss,
+      val: liveSeries.val,
+      best: bestPoint(liveSeries.loss, liveSeries.val),
+    });
+    currentId = liveSeries.id;
+  } else if (state.model) {
+    const rid = state.model.run_id;
+    const rec = rid ? runs.find((r) => r.id === rid) : undefined;
+    const loss = rec ? rec.loss : state.model.loss;
+    const val = rec ? rec.val_loss : state.model.val_loss;
+    out.push({
+      id: rid ?? 'saved-model',
+      label: rec ? runLabel(rec) : 'Saved model',
+      kind: 'current',
+      loss,
+      val,
+      record: rec,
+      best: bestPoint(loss, val),
+    });
+    currentId = rid ?? 'saved-model';
+  }
+  if (chartShowHistory) {
+    for (const r of runs) {
+      if (r.id === currentId) continue;
+      out.push({
+        id: r.id,
+        label: runLabel(r),
+        kind: 'history',
+        loss: r.loss,
+        val: r.val_loss,
+        record: r,
+        best: bestPoint(r.loss, r.val_loss),
+      });
+    }
+  }
+  return out;
+}
+
+function selectedRunRecord(): RunRecord | null {
+  if (chartSel) {
+    const r = runs.find((x) => x.id === chartSel?.id);
+    if (r) return r;
+  }
+  const rid = state.model?.run_id;
+  if (rid) {
+    const r = runs.find((x) => x.id === rid);
+    if (r) return r;
+  }
+  return runs[0] ?? null;
+}
+
+function activePoint(): { series: ChartSeries; epoch: number } | null {
+  const ref = chartHover ?? chartSel;
+  if (!ref) return null;
+  const series = chartSeries.find((s) => s.id === ref.id);
+  if (!series) return null;
+  const len = Math.max(series.loss.length, series.val.length);
+  if (len === 0) return null;
+  return { series, epoch: Math.min(Math.max(1, ref.epoch), len) };
+}
+
+function drawLossChart(): void {
   const ctx = trainChart.getContext('2d');
   if (!ctx) return;
   const W = trainChart.width;
   const H = trainChart.height;
-  const padL = 56;
-  const padR = 18;
-  const padT = 14;
-  const padB = 30;
+  const { padL, padR, padT, padB } = CHART;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
@@ -1669,16 +2044,25 @@ function drawLossChart(losses: number[], valLosses: number[]): void {
   ctx.font = "600 12px Barlow, ui-sans-serif, sans-serif";
   ctx.textBaseline = 'middle';
 
-  const n = Math.max(losses.length, valLosses.length);
+  const series = buildChartSeries();
+  chartSeries = series;
+
   const all: number[] = [];
-  for (const v of losses) if (Number.isFinite(v)) all.push(v);
-  for (const v of valLosses) if (Number.isFinite(v)) all.push(v);
+  let n = 0;
+  for (const s of series) {
+    n = Math.max(n, s.loss.length, s.val.length);
+    for (const v of s.loss) if (Number.isFinite(v)) all.push(v);
+    if (s.val.some((v) => Number.isFinite(v) && v > 0)) {
+      for (const v of s.val) if (Number.isFinite(v) && v > 0) all.push(v);
+    }
+  }
 
   if (n === 0 || all.length === 0) {
     ctx.fillStyle = '#6d6858';
     ctx.textAlign = 'center';
     ctx.fillText('loss chart appears while training', padL + plotW / 2, padT + plotH / 2);
     ctx.textAlign = 'start';
+    chartGeom = null;
     return;
   }
 
@@ -1702,6 +2086,7 @@ function drawLossChart(losses: number[], valLosses: number[]): void {
 
   const yFor = (v: number): number => padT + plotH - ((v - minY) / (maxY - minY)) * plotH;
   const xFor = (i: number): number => (n === 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW);
+  chartGeom = { padL, padT, plotW, plotH, n, xFor, yFor };
 
   const ticks = 4;
   for (let t = 0; t <= ticks; t++) {
@@ -1727,34 +2112,442 @@ function drawLossChart(losses: number[], valLosses: number[]): void {
   }
   ctx.textAlign = 'start';
 
-  const drawSeries = (values: number[], color: string): void => {
+  const drawLine = (
+    values: number[],
+    color: string,
+    width: number,
+    dash: number[] | null,
+  ): void => {
     const pts: { x: number; y: number }[] = [];
     values.forEach((v, i) => {
       if (Number.isFinite(v)) pts.push({ x: xFor(i), y: yFor(v) });
     });
     if (pts.length === 0) return;
+    ctx.setLineDash(dash ?? []);
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = width;
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    pts.forEach((p, i) => {
-      if (i === 0) ctx.moveTo(p.x, p.y);
-      else ctx.lineTo(p.x, p.y);
+    pts.forEach((pt, i) => {
+      if (i === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
     });
     ctx.stroke();
-    if (pts.length <= 60) {
-      ctx.fillStyle = color;
-      for (const p of pts) {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+    ctx.setLineDash([]);
   };
-  drawSeries(losses, '#ff4d00');
-  drawSeries(valLosses, '#2f6f9f');
+
+  const ordered = [...series].reverse();
+  for (const s of ordered) {
+    const selected = chartSel?.id === s.id;
+    const hasVal = s.val.some((v) => Number.isFinite(v) && v > 0);
+    const dim = s.kind === 'history' && !selected;
+    const lossColor = s.kind === 'current' ? '#ff4d00' : selected ? '#14140f' : '#b8b3a1';
+    const valColor = s.kind === 'current' ? '#2f6f9f' : selected ? '#1f4f74' : '#cfcabb';
+    const width = s.kind === 'current' || selected ? 2.4 : 1.5;
+    drawLine(s.loss, lossColor, width, dim ? [5, 4] : null);
+    if (hasVal) drawLine(s.val, valColor, width, dim ? [2, 4] : null);
+  }
+
+  for (const s of ordered) {
+    const best = s.best;
+    if (!best) continue;
+    const x = xFor(best.epoch - 1);
+    const y = yFor(best.value);
+    const strong = s.kind === 'current' || chartSel?.id === s.id;
+    const r = strong ? 5.5 : 3.5;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = '#1f8a4c';
+    ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.strokeStyle = '#14140f';
+    ctx.lineWidth = strong ? 1.5 : 1;
+    ctx.strokeRect(-r, -r, r * 2, r * 2);
+    ctx.restore();
+    if (strong) {
+      ctx.fillStyle = '#1f8a4c';
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        `best e${best.epoch}`,
+        Math.min(x + 9, padL + plotW - 56),
+        Math.max(padT + 8, y - 10),
+      );
+      ctx.textAlign = 'start';
+    }
+  }
+
+  const mark = activePoint();
+  if (mark) {
+    const e = mark.epoch;
+    const x = xFor(e - 1);
+    ctx.strokeStyle = 'rgba(20, 20, 15, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, padT);
+    ctx.lineTo(x, padT + plotH);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const lv = mark.series.loss[e - 1];
+    if (lv !== undefined && Number.isFinite(lv)) {
+      ctx.fillStyle = '#ff4d00';
+      ctx.beginPath();
+      ctx.arc(x, yFor(lv), 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#14140f';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
 }
 
+function updateChartReadout(): void {
+  const mark = activePoint();
+  if (!mark) {
+    chartReadout.textContent =
+      chartSeries.length > 0
+        ? 'No point selected. Use the arrow keys or tap the chart.'
+        : 'No run yet.';
+    return;
+  }
+  const { series, epoch } = mark;
+  const len = Math.max(series.loss.length, series.val.length);
+  const loss = series.loss[epoch - 1];
+  const val = series.val[epoch - 1];
+  const parts: string[] = [series.label, `epoch ${epoch}/${len}`, `train loss ${fmtLoss(loss ?? NaN)}`];
+  if (val !== undefined && Number.isFinite(val) && val > 0) parts.push(`val loss ${fmtLoss(val)}`);
+  const rec = series.record;
+  if (rec) {
+    parts.push(`lr ${rec.lr}`, `batch ${rec.batch}`, `seed ${rec.seed}`);
+    parts.push(rec.kind === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano');
+  }
+  chartReadout.textContent = parts.join(' · ');
+}
+
+function nearestChartPoint(cx: number, cy: number): { id: string; epoch: number } | null {
+  const g = chartGeom;
+  if (!g) return null;
+  let best: { id: string; epoch: number } | null = null;
+  let bestD = 26 * 26;
+  for (const s of chartSeries) {
+    const len = Math.max(s.loss.length, s.val.length);
+    for (let e = 1; e <= len; e++) {
+      const x = g.xFor(e - 1);
+      const ys: number[] = [];
+      const lv = s.loss[e - 1];
+      const vv = s.val[e - 1];
+      if (lv !== undefined && Number.isFinite(lv)) ys.push(g.yFor(lv));
+      if (vv !== undefined && Number.isFinite(vv) && vv > 0) ys.push(g.yFor(vv));
+      for (const y of ys) {
+        const d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+        if (d < bestD) {
+          bestD = d;
+          best = { id: s.id, epoch: e };
+        }
+      }
+    }
+  }
+  return best;
+}
+
+function chartCanvasCoords(ev: PointerEvent | MouseEvent): { x: number; y: number } | null {
+  const rect = trainChart.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return null;
+  return {
+    x: ((ev.clientX - rect.left) / rect.width) * trainChart.width,
+    y: ((ev.clientY - rect.top) / rect.height) * trainChart.height,
+  };
+}
+
+function moveChartSelection(dSeries: number, dEpoch: number): void {
+  if (chartSeries.length === 0) return;
+  let idx = 0;
+  if (chartSel) {
+    const found = chartSeries.findIndex((s) => s.id === chartSel?.id);
+    if (found >= 0) idx = found;
+  }
+  if (dSeries !== 0) {
+    idx = (idx + dSeries + chartSeries.length) % chartSeries.length;
+  }
+  const series = chartSeries[idx];
+  if (!series) return;
+  const len = Math.max(series.loss.length, series.val.length);
+  if (len === 0) return;
+  let epoch = chartSel?.epoch ?? series.best?.epoch ?? len;
+  if (dEpoch !== 0) epoch += dEpoch;
+  epoch = Math.max(1, Math.min(len, epoch));
+  chartSel = { id: series.id, epoch };
+  chartHover = null;
+  drawLossChart();
+  updateChartReadout();
+  renderRunDetail();
+}
+
+function wireChartInteraction(): void {
+  trainChart.addEventListener('pointermove', (ev: PointerEvent) => {
+    const c = chartCanvasCoords(ev);
+    if (!c) return;
+    const hit = nearestChartPoint(c.x, c.y);
+    if ((hit?.id ?? null) === (chartHover?.id ?? null) && (hit?.epoch ?? null) === (chartHover?.epoch ?? null)) {
+      return;
+    }
+    chartHover = hit;
+    drawLossChart();
+    updateChartReadout();
+  });
+  trainChart.addEventListener('pointerleave', () => {
+    if (!chartHover) return;
+    chartHover = null;
+    drawLossChart();
+    updateChartReadout();
+  });
+  trainChart.addEventListener('click', (ev: MouseEvent) => {
+    const c = chartCanvasCoords(ev);
+    if (!c) return;
+    const hit = nearestChartPoint(c.x, c.y);
+    if (!hit) return;
+    chartSel = hit;
+    chartHover = null;
+    drawLossChart();
+    updateChartReadout();
+    renderRunPanel();
+  });
+  trainChart.addEventListener('keydown', (ev: KeyboardEvent) => {
+    if (chartSeries.length === 0) return;
+    const step = ev.shiftKey ? 10 : 1;
+    if (ev.key === 'ArrowRight') moveChartSelection(0, step);
+    else if (ev.key === 'ArrowLeft') moveChartSelection(0, -step);
+    else if (ev.key === 'ArrowDown') moveChartSelection(1, 0);
+    else if (ev.key === 'ArrowUp') moveChartSelection(-1, 0);
+    else if (ev.key === 'Home') moveChartSelection(0, -1e6);
+    else if (ev.key === 'End') moveChartSelection(0, 1e6);
+    else return;
+    ev.preventDefault();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Run history: persistence, list, detail, tables, restore
+// ---------------------------------------------------------------------------
+async function persistRuns(): Promise<void> {
+  try {
+    await putRuns(runs);
+  } catch (e) {
+    showBanner(`Run history save failed: ${errorMessage(e)}`);
+  }
+}
+
+async function loadRuns(): Promise<void> {
+  try {
+    const stored = await getRuns();
+    runs = Array.isArray(stored) ? stored.filter((r) => r && typeof r.id === 'string') : [];
+  } catch {
+    runs = [];
+  }
+}
+
+/** If a model exists that predates run history, register it as the first run. */
+async function reconcileRuns(): Promise<void> {
+  const model = state.model;
+  if (!model) return;
+  const rid = model.run_id;
+  if (rid && runs.some((r) => r.id === rid)) return;
+  try {
+    const full = await getModel();
+    if (modelKind(full) === 'ssdlite-head' && (!Array.isArray(full.loss) || full.loss.length === 0)) {
+      return;
+    }
+    const id = rid ?? `r-${(full.created || new Date().toISOString()).replace(/[^0-9a-z]/gi, '').slice(0, 14)}`;
+    if (runs.some((r) => r.id === id)) return;
+    const best = bestPoint(full.loss, full.val_loss);
+    const rec: RunRecord = {
+      id,
+      kind: modelKind(full),
+      created: full.created || new Date().toISOString(),
+      classes: full.classes,
+      epochs: full.epochs,
+      lr: full.lr,
+      batch: full.batch,
+      seed: full.seed,
+      loss: full.loss,
+      val_loss: full.val_loss,
+      best_epoch: best?.epoch ?? 0,
+      best_metric: best?.metric ?? 'loss',
+      best_value: best?.value ?? 0,
+      model: full,
+    };
+    runs = [rec, ...runs.filter((r) => r.id !== id)].slice(0, MAX_RUNS);
+    await persistRuns();
+    renderRunPanel();
+  } catch {
+    // No stored model to reconcile.
+  }
+}
+
+function renderRunDetail(): void {
+  const rec = selectedRunRecord();
+  if (!rec) {
+    runDetailEl.hidden = true;
+    runDetailEl.replaceChildren();
+    return;
+  }
+  runDetailEl.hidden = false;
+  runDetailEl.replaceChildren();
+  const inUse = state.model?.run_id === rec.id;
+  const head = el('div', 'run-detail-head');
+  head.append(
+    el(
+      'h4',
+      undefined,
+      `${runLabel(rec)} · ${rec.kind === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano'}`,
+    ),
+  );
+  const actions = el('div', 'action-row');
+  const loadBtn = el('button', 'primary small-btn', inUse ? 'Loaded on Detect' : 'Load this model');
+  loadBtn.type = 'button';
+  loadBtn.disabled = inUse || trainRunning;
+  loadBtn.addEventListener('click', () => void loadRunModel(rec));
+  const removeBtn = el('button', 'secondary small-btn', 'Remove run');
+  removeBtn.type = 'button';
+  removeBtn.disabled = trainRunning;
+  removeBtn.addEventListener('click', () => void removeRun(rec.id));
+  actions.append(loadBtn, removeBtn);
+  head.append(actions);
+  runDetailEl.append(head);
+  runDetailEl.append(
+    el(
+      'p',
+      'run-meta mono',
+      `${plural(rec.classes.length, 'class', 'classes')} · ${rec.epochs} epochs · lr ${rec.lr} · batch ${rec.batch} · seed ${rec.seed}`,
+    ),
+  );
+  const best =
+    rec.best_epoch > 0
+      ? `best epoch ${rec.best_epoch} (${rec.best_metric === 'val_loss' ? 'val' : 'train'} loss ${fmtLoss(rec.best_value)})`
+      : 'no best point recorded';
+  runDetailEl.append(
+    el(
+      'p',
+      'muted small',
+      `${best} · created ${rec.created} · classes: ${rec.classes.join(', ') || 'none'}`,
+    ),
+  );
+}
+
+function renderRunPanel(): void {
+  runCountEl.textContent = plural(runs.length, 'run');
+  runEmptyEl.hidden = runs.length > 0;
+  runListEl.replaceChildren();
+  for (const rec of runs) {
+    const li = el('li', 'run-item');
+    const swatch = el('span', `run-swatch ${rec.kind === 'ssdlite-head' ? 'is-head' : 'is-dect'}`);
+    swatch.setAttribute('aria-hidden', 'true');
+    const active = state.model?.run_id === rec.id;
+    const btn = el(
+      'button',
+      'run-item-main',
+      `${runLabel(rec)} · ${rec.kind === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano'} · ${rec.epochs} epochs · lr ${rec.lr} · batch ${rec.batch}${active ? ' · on Detect' : ''}`,
+    );
+    btn.type = 'button';
+    btn.setAttribute('aria-pressed', chartSel?.id === rec.id ? 'true' : 'false');
+    btn.addEventListener('click', () => {
+      chartSel = { id: rec.id, epoch: rec.best_epoch > 0 ? rec.best_epoch : 1 };
+      chartHover = null;
+      drawLossChart();
+      updateChartReadout();
+      renderRunPanel();
+    });
+    li.append(swatch, btn);
+    runListEl.append(li);
+  }
+
+  runSummaryBody.replaceChildren();
+  for (const rec of runs) {
+    const tr = el('tr');
+    tr.append(
+      el('td', undefined, runLabel(rec)),
+      el('td', undefined, rec.kind === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano'),
+      el('td', 'num', String(rec.epochs)),
+      el('td', 'num', String(rec.lr)),
+      el('td', 'num', String(rec.batch)),
+      el('td', 'num', String(rec.seed)),
+      el('td', 'num', rec.best_epoch > 0 ? String(rec.best_epoch) : '–'),
+      el('td', 'num', rec.best_epoch > 0 ? fmtLoss(rec.best_value) : '–'),
+    );
+    runSummaryBody.append(tr);
+  }
+
+  runPointsBody.replaceChildren();
+  const rec = selectedRunRecord();
+  if (rec) {
+    const len = Math.max(rec.loss.length, rec.val_loss.length);
+    for (let e = 1; e <= len; e++) {
+      const tr = el('tr');
+      const val = rec.val_loss[e - 1];
+      tr.append(
+        el('td', undefined, runLabel(rec)),
+        el('td', 'num', String(e)),
+        el('td', 'num', fmtLoss(rec.loss[e - 1] ?? NaN)),
+        el('td', 'num', val !== undefined && Number.isFinite(val) && val > 0 ? fmtLoss(val) : '–'),
+      );
+      runPointsBody.append(tr);
+    }
+  }
+  renderRunDetail();
+}
+
+async function loadRunModel(rec: RunRecord): Promise<void> {
+  if (trainRunning) return;
+  try {
+    await saveModel(rec.model);
+    invalidateCustomRunner();
+    const fresh = await getState();
+    state.model = fresh.model ?? rec.model;
+    invalidateCustomRunner();
+    lastTrained = null;
+    detectModeSelect.value = 'custom';
+    renderModelBadge();
+    syncModeSelect();
+    syncDetectButtons();
+    updateTrainControls();
+    drawLossChart();
+    renderRunPanel();
+    updateChartReadout();
+    trainStatusEl.textContent = `${runLabel(rec)} loaded as the custom model`;
+    if (detectImg) void runDetect();
+  } catch (e) {
+    showBanner(`Could not load run: ${errorMessage(e)}`);
+  }
+}
+
+async function removeRun(id: string): Promise<void> {
+  if (trainRunning) return;
+  const rec = runs.find((r) => r.id === id);
+  if (!rec) return;
+  if (state.model?.run_id === id) {
+    const ok = window.confirm(
+      'This run is the model currently loaded on Detect. Remove the run from history anyway? The loaded model stays in use.',
+    );
+    if (!ok) return;
+  }
+  runs = runs.filter((r) => r.id !== id);
+  if (chartSel?.id === id) chartSel = null;
+  if (chartHover?.id === id) chartHover = null;
+  await persistRuns();
+  drawLossChart();
+  updateChartReadout();
+  renderRunPanel();
+}
+
+function newRunId(): string {
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  return `r-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+// ---------------------------------------------------------------------------
+// Train: progress, results, SSDLite head path
+// ---------------------------------------------------------------------------
 function renderTrainProgress(p: TrainProgress): void {
   const pct = p.epochs > 0 ? Math.min(100, (p.epoch / p.epochs) * 100) : 0;
   trainProgressBar.style.width = `${pct.toFixed(1)}%`;
@@ -1762,7 +2555,12 @@ function renderTrainProgress(p: TrainProgress): void {
   trainProgressText.textContent = `epoch ${p.epoch} / ${p.epochs} · loss ${fmtLoss(p.loss)} · val ${fmtLoss(p.valLoss)}`;
   const elapsed = (performance.now() - trainStartTime) / 1000;
   trainElapsed.textContent = `${elapsed.toFixed(1)} s`;
-  drawLossChart(p.losses, p.valLosses);
+  if (liveSeries) {
+    liveSeries.loss = p.losses;
+    liveSeries.val = p.valLosses;
+  }
+  drawLossChart();
+  updateChartReadout();
   appendTrainLog(p);
 }
 
@@ -1782,24 +2580,36 @@ function resetTrainRunUI(): void {
   trainStartBtn.disabled = true;
   trainDeleteModelBtn.disabled = true;
   resetTrainLog();
-  drawLossChart([], []);
+  liveSeries = { id: 'live', loss: [], val: [] };
+  chartSel = { id: 'live', epoch: 1 };
+  chartHover = null;
+  drawLossChart();
+  updateChartReadout();
   setTrainInputsDisabled(true);
 }
 
 function finishTrainCancelled(): void {
   trainStatusEl.textContent = 'cancelled';
   trainProgressText.textContent = 'cancelled';
+  liveSeries = null;
+  chartSel = null;
+  drawLossChart();
+  updateChartReadout();
 }
 
 async function finishTrainSuccess(
   result: TrainResult,
   params: TrainParams,
   classesSnapshot: string[],
+  kind: ModelKind = 'dect-nano',
 ): Promise<void> {
   const nClasses = classesSnapshot.length;
   const weights = result.weights;
   const weightsB64 = encodeWeightsB64(weights);
+  const runId = newRunId();
   const payload: ModelPayload = {
+    kind,
+    run_id: runId,
     classes: classesSnapshot,
     n_classes: nClasses,
     epochs: params.epochs,
@@ -1817,10 +2627,34 @@ async function finishTrainSuccess(
   trainStatusEl.textContent = 'saving model…';
   await saveModel(payload);
 
-  lastTrained = { weights, nClasses };
+  lastTrained = kind === 'dect-nano' ? { weights, nClasses } : null;
   state.model = payload as ModelSummary;
   invalidateCustomRunner();
+  liveSeries = null;
   detectModeSelect.value = 'custom';
+
+  const best = bestPoint(result.loss, result.valLoss);
+  const rec: RunRecord = {
+    id: runId,
+    kind,
+    created: payload.created,
+    classes: classesSnapshot,
+    epochs: params.epochs,
+    lr: params.lr,
+    batch: params.batch,
+    seed: params.seed,
+    loss: result.loss,
+    val_loss: result.valLoss,
+    best_epoch: best?.epoch ?? 0,
+    best_metric: best?.metric ?? 'loss',
+    best_value: best?.value ?? 0,
+    model: payload,
+  };
+  runs = [rec, ...runs.filter((r) => r.id !== runId)].slice(0, MAX_RUNS);
+  await persistRuns();
+  chartSel = best ? { id: runId, epoch: best.epoch } : null;
+  chartHover = null;
+
   renderModelBadge();
   syncModeSelect();
   updateTrainControls();
@@ -1829,12 +2663,106 @@ async function finishTrainSuccess(
   trainSuccess.hidden = false;
   const lastLoss = result.loss[result.loss.length - 1];
   const lastValLoss = result.valLoss[result.valLoss.length - 1];
-  trainSuccessText.textContent = `Model saved: ${nClasses} class${nClasses === 1 ? '' : 'es'} · ${params.epochs} epochs · final loss ${fmtLoss(lastLoss ?? NaN)} · val ${fmtLoss(lastValLoss ?? NaN)} · created ${payload.created}`;
+  const kindLabel = kind === 'ssdlite-head' ? 'SSDLite + head' : 'dect-nano';
+  trainSuccessText.textContent = `Model saved (${kindLabel}): ${nClasses} class${nClasses === 1 ? '' : 'es'} · ${params.epochs} epochs · final loss ${fmtLoss(lastLoss ?? NaN)} · val ${fmtLoss(lastValLoss ?? NaN)} · created ${payload.created}`;
   trainStatusEl.textContent = 'done';
   trainProgressBar.style.width = '100%';
   trainProgress.setAttribute('aria-valuenow', '100');
   trainProgressText.textContent = `epoch ${params.epochs} / ${params.epochs} · final loss ${fmtLoss(lastLoss ?? NaN)} · val ${fmtLoss(lastValLoss ?? NaN)}`;
-  drawLossChart(result.loss, result.valLoss);
+  drawLossChart();
+  updateChartReadout();
+  renderRunPanel();
+}
+
+function iouPx(b: Box, x1: number, y1: number, x2: number, y2: number): number {
+  const ix1 = Math.max(b.x1, x1);
+  const iy1 = Math.max(b.y1, y1);
+  const ix2 = Math.min(b.x2, x2);
+  const iy2 = Math.min(b.y2, y2);
+  const inter = Math.max(0, ix2 - ix1) * Math.max(0, iy2 - iy1);
+  if (inter <= 0) return 0;
+  const areaA = Math.max(0, b.x2 - b.x1) * Math.max(0, b.y2 - b.y1);
+  const areaB = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  const union = areaA + areaB - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+/**
+ * SSDLite + head: SSDLite proposes boxes on every training image; ground-truth
+ * boxes become class patches and low-overlap proposals become background
+ * patches, then a softmax head is trained over those 8×8 RGB descriptors.
+ */
+async function trainSsdliteHead(
+  images: DatasetImage[],
+  classes: string[],
+  params: TrainParams,
+): Promise<TrainResult | null> {
+  const nClasses = classes.length;
+  const split = splitTrainVal(images);
+  const valIds = new Set(split.val.map((i) => i.id));
+  const runner = await ensureBaseRunner();
+  const samples: HeadSample[] = [];
+  let done = 0;
+  for (const im of images) {
+    if (trainCancelRequested) return null;
+    done++;
+    trainProgressText.textContent = `preparing SSDLite boxes for image ${done}/${images.length}…`;
+    const el2 = await loadImageFromUrl(fileUrl(`state/${im.file}`));
+    const rgb = imageToRgb(el2);
+    const val = valIds.has(im.id);
+    for (const b of im.boxes) {
+      if (b.cls < 0 || b.cls >= nClasses) continue;
+      samples.push({ x: boxFeatures(rgb, b.x1, b.y1, b.x2, b.y2), y: b.cls, val, imageId: im.id });
+    }
+    let proposals: Proposal[];
+    try {
+      proposals = dedupeProposals(
+        (await runner.detect(el2)).map((p) => ({ score: p.score, box: p.box })),
+      );
+    } catch {
+      proposals = [];
+    }
+    const w = rgb.w;
+    const h = rgb.h;
+    let neg = 0;
+    for (const p of proposals) {
+      if (neg >= 8) break;
+      const x1 = p.box[1] * w;
+      const y1 = p.box[0] * h;
+      const x2 = p.box[3] * w;
+      const y2 = p.box[2] * h;
+      if (!(x2 - x1 > 4) || !(y2 - y1 > 4)) continue;
+      if (im.boxes.some((b) => iouPx(b, x1, y1, x2, y2) >= 0.3)) continue;
+      samples.push({
+        x: boxFeatures(rgb, x1, y1, x2, y2),
+        y: nClasses,
+        val,
+        imageId: im.id,
+      });
+      neg++;
+    }
+  }
+  if (trainCancelRequested) return null;
+  trainProgressText.textContent = `${samples.length} patches ready · training head…`;
+  const res = await trainHead({
+    samples,
+    nClasses,
+    params,
+    onProgress: (p: TrainProgress) => {
+      if (!trainCancelRequested) renderTrainProgress(p);
+    },
+    shouldCancel: () => trainCancelRequested,
+  });
+  if (trainCancelRequested) return null;
+  return {
+    weights: res.weights,
+    loss: res.loss,
+    valLoss: res.valLoss,
+    split: {
+      train: split.train.map((i) => i.id),
+      val: split.val.map((i) => i.id),
+    },
+  };
 }
 
 async function startTrain(): Promise<void> {
@@ -1875,6 +2803,7 @@ async function startTrain(): Promise<void> {
     boxes: im.boxes.map((b) => ({ cls: b.cls, x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 })),
   }));
   const classesSnapshot = [...state.classes];
+  const kind: ModelKind = trainModelSsdlite.checked ? 'ssdlite-head' : 'dect-nano';
 
   trainStartTime = performance.now();
   trainElapsedTimer = window.setInterval(() => {
@@ -1882,24 +2811,33 @@ async function startTrain(): Promise<void> {
   }, 250);
 
   try {
-    const result = await trainModel({
-      images: imagesSnapshot,
-      classes: classesSnapshot,
-      params,
-      onProgress: (p: TrainProgress) => {
-        if (!trainCancelRequested) renderTrainProgress(p);
-      },
-      shouldCancel: () => trainCancelRequested,
-    });
-    if (trainCancelRequested) {
-      finishTrainCancelled();
+    if (kind === 'ssdlite-head') {
+      const result = await trainSsdliteHead(imagesSnapshot, classesSnapshot, params);
+      if (result === null || trainCancelRequested) finishTrainCancelled();
+      else await finishTrainSuccess(result, params, classesSnapshot, 'ssdlite-head');
     } else {
-      await finishTrainSuccess(result, params, classesSnapshot);
+      const result = await trainModel({
+        images: imagesSnapshot,
+        classes: classesSnapshot,
+        params,
+        onProgress: (p: TrainProgress) => {
+          if (!trainCancelRequested) renderTrainProgress(p);
+        },
+        shouldCancel: () => trainCancelRequested,
+      });
+      if (trainCancelRequested) {
+        finishTrainCancelled();
+      } else {
+        await finishTrainSuccess(result, params, classesSnapshot, 'dect-nano');
+      }
     }
   } catch (e) {
     if (trainCancelRequested) {
       finishTrainCancelled();
     } else {
+      liveSeries = null;
+      drawLossChart();
+      updateChartReadout();
       const msg = errorMessage(e);
       trainStatusEl.textContent = '';
       trainError.textContent = `Training failed: ${msg}`;
@@ -1932,6 +2870,9 @@ async function handleDeleteModel(): Promise<void> {
     syncModeSelect();
     syncDetectButtons();
     updateTrainControls();
+    drawLossChart();
+    updateChartReadout();
+    renderRunPanel();
     trainStatusEl.textContent = state.model === null ? 'model deleted' : '';
     if (detectImg && currentMode() !== 'custom') drawPlainPreview(detectImg);
   } catch (e) {
@@ -1944,8 +2885,14 @@ async function handleDeleteModel(): Promise<void> {
 }
 
 function handleDownloadOnnx(): void {
+  if (state.model && modelKind(state.model) === 'ssdlite-head') {
+    showBanner(
+      'ONNX export covers dect-nano models only; the SSDLite head ships inside model.json.',
+    );
+    return;
+  }
   if (!lastTrained) {
-    showBanner('Train a model in this session before downloading custom.onnx.');
+    showBanner('Train a dect-nano model in this session before downloading custom.onnx.');
     return;
   }
   try {
@@ -2113,6 +3060,36 @@ function wireEvents(): void {
   datasetExportBtn.addEventListener('click', () => handleExportDataset());
   datasetLoadSampleBtn.addEventListener('click', () => void loadSampleSet());
 
+  datasetImportZone.addEventListener('click', () => datasetImportFiles.click());
+  datasetImportZone.addEventListener('keydown', (ev: KeyboardEvent) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      datasetImportFiles.click();
+    }
+  });
+  datasetImportZone.addEventListener('dragover', (ev: DragEvent) => {
+    ev.preventDefault();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+    datasetImportZone.classList.add('dragging');
+  });
+  datasetImportZone.addEventListener('dragleave', () => datasetImportZone.classList.remove('dragging'));
+  datasetImportZone.addEventListener('drop', (ev: DragEvent) => {
+    ev.preventDefault();
+    datasetImportZone.classList.remove('dragging');
+    const dropped = Array.from(ev.dataTransfer?.files ?? []);
+    if (dropped.length > 0) void handleImportFiles(dropped);
+  });
+  datasetImportFiles.addEventListener('change', () => {
+    const files = Array.from(datasetImportFiles.files ?? []);
+    datasetImportFiles.value = '';
+    if (files.length > 0) void handleImportFiles(files);
+  });
+
+  datasetNextTrainBtn.addEventListener('click', () => {
+    showTab('train');
+    views.train.focus();
+  });
+
   // Editor
   editorBackBtn.addEventListener('click', () => closeEditor());
   editorClassSelect.addEventListener('change', () => {
@@ -2144,6 +3121,16 @@ function wireEvents(): void {
   });
   trainDownloadOnnxBtn.addEventListener('click', () => handleDownloadOnnx());
   trainDeleteModelBtn.addEventListener('click', () => void handleDeleteModel());
+
+  for (const radio of [trainModelDect, trainModelSsdlite]) {
+    radio.addEventListener('change', () => syncTrainModelNote());
+  }
+  chartShowHistoryInput.addEventListener('change', () => {
+    chartShowHistory = chartShowHistoryInput.checked;
+    drawLossChart();
+    updateChartReadout();
+  });
+  wireChartInteraction();
 }
 
 // ---------------------------------------------------------------------------
@@ -2158,7 +3145,7 @@ async function boot(): Promise<void> {
   }
   renderDetectSampleSelect();
   renderDatasetSamplesPanel();
-  drawLossChart([], []);
+  drawLossChart();
 
   try {
     state = await getState();
@@ -2175,10 +3162,27 @@ async function boot(): Promise<void> {
   refreshDatasetViews();
   syncDetectButtons();
   updateTrainControls();
+  syncTrainModelNote();
 
   void loadSamples();
 
-  if (state.model) {
+  await loadRuns();
+  chartShowHistory = chartShowHistoryInput.checked;
+  if (state.model?.run_id) chartSel = { id: state.model.run_id, epoch: 1 };
+  void reconcileRuns().then(() => {
+    if (chartSel) {
+      const rec = runs.find((r) => r.id === chartSel?.id);
+      if (rec && rec.best_epoch > 0) chartSel = { id: rec.id, epoch: rec.best_epoch };
+    }
+    drawLossChart();
+    updateChartReadout();
+    renderRunPanel();
+  });
+  drawLossChart();
+  updateChartReadout();
+  renderRunPanel();
+
+  if (state.model && modelKind(state.model) === 'dect-nano') {
     detectStatus.innerHTML =
       '<span class="spinner" aria-hidden="true"></span>loading custom model…';
     void ensureCustomRunner()

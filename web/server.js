@@ -46,6 +46,10 @@ const IMAGE_ID_RE = /^[a-z0-9]{4,}$/;
 
 // CONTRACT §1: weight_count(C) = 6032 + 33*(5+C)  (C=2 -> 6263).
 const weightCount = (nClasses) => 6032 + 33 * (5 + nClasses);
+// SSDLite head: one softmax row per class plus one background row, 192-feature
+// patch descriptor + bias per row (mirrors web/src/head.ts).
+const HEAD_FEAT = 8 * 8 * 3;
+const headWeightCount = (nClasses) => (nClasses + 1) * (HEAD_FEAT + 1);
 
 // MIME map adapted from the demo server; added .webp / .ico / .txt.
 const MIME = {
@@ -363,6 +367,8 @@ async function readDataset() {
 
 function pickModelSummary(m) {
   return {
+    kind: m.kind === 'ssdlite-head' ? 'ssdlite-head' : 'dect-nano',
+    run_id: typeof m.run_id === 'string' ? m.run_id : undefined,
     classes: m.classes,
     n_classes: m.n_classes,
     epochs: m.epochs,
@@ -491,11 +497,15 @@ function validateModel(body) {
   if (!Number.isInteger(nClasses) || nClasses < 1 || nClasses > 64) {
     throw httpError(400, 'n_classes must be an integer in 1..64');
   }
-  const expectedWeightCount = weightCount(nClasses);
+  const kind = body.kind === undefined ? 'dect-nano' : body.kind;
+  if (kind !== 'dect-nano' && kind !== 'ssdlite-head') {
+    throw httpError(400, "kind must be 'dect-nano' or 'ssdlite-head'");
+  }
+  const expectedWeightCount = kind === 'ssdlite-head' ? headWeightCount(nClasses) : weightCount(nClasses);
   if (!Number.isInteger(body.weight_count) || body.weight_count !== expectedWeightCount) {
     throw httpError(
       400,
-      `weight_count must be ${expectedWeightCount} for n_classes=${nClasses}`,
+      `weight_count must be ${expectedWeightCount} for n_classes=${nClasses} (${kind})`,
     );
   }
   if (!Array.isArray(body.classes) || body.classes.length !== nClasses) {
@@ -883,6 +893,43 @@ async function handlePostModel(req, res) {
   sendJson(req, res, 200, { ok: true });
 }
 
+async function handleGetRuns(req, res) {
+  let txt = null;
+  try {
+    txt = await fsp.readFile(path.join(STATE_DIR, 'runs.json'), 'utf8');
+  } catch (err) {
+    if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') throw err;
+  }
+  if (txt === null) {
+    sendJson(req, res, 200, { items: [] });
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(txt);
+  } catch {
+    throw httpError(500, 'runs.json is corrupt');
+  }
+  const items = isPlainObject(parsed) && Array.isArray(parsed.items) ? parsed.items : [];
+  sendJson(req, res, 200, { items });
+}
+
+async function handlePutRuns(req, res) {
+  const body = await readJsonBody(req);
+  if (!isPlainObject(body) || !Array.isArray(body.items)) {
+    throw httpError(400, 'body.items must be an array');
+  }
+  if (body.items.length > 50) throw httpError(400, 'at most 50 runs can be stored');
+  for (const item of body.items) {
+    if (!isPlainObject(item) || typeof item.id !== 'string' || item.id.length === 0) {
+      throw httpError(400, 'each run needs a string id');
+    }
+    validateModel(item.model);
+  }
+  await writeFileAtomic(path.join(STATE_DIR, 'runs.json'), JSON.stringify(body));
+  sendJson(req, res, 200, { ok: true });
+}
+
 async function handleDeleteModel(req, res) {
   try {
     await fsp.unlink(path.join(STATE_DIR, 'model.json'));
@@ -918,6 +965,10 @@ async function handleApi(req, res, pathname, query) {
     case '/api/dataset/load-sample':
       if (method === 'POST') return handleLoadSampleDataset(req, res);
       throw httpError(405, 'method not allowed', { Allow: 'POST' });
+    case '/api/runs':
+      if (method === 'GET' || method === 'HEAD') return handleGetRuns(req, res);
+      if (method === 'PUT') return handlePutRuns(req, res);
+      throw httpError(405, 'method not allowed', { Allow: 'GET, HEAD, PUT' });
     case '/api/model':
       if (method === 'GET' || method === 'HEAD') return handleGetModel(req, res);
       if (method === 'POST') return handlePostModel(req, res);
