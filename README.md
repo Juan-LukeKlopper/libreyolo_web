@@ -3,7 +3,7 @@
 **Annotate → train in the browser (WASM) → detect.** A client-side object-detection workbench
 that runs entirely in your browser tab.
 
-**Live:** <https://dect.juan-luke.com> · **License:** MIT
+**Live:** <https://libreyolo.juan-luke.com> · **License:** MIT
 
 ![dect comparing a base COCO detector against a model trained in the browser](docs/screenshots/compare.webp)
 
@@ -126,7 +126,7 @@ See [`python_ref/README.md`](python_ref/README.md) for the reference API and `tr
 
 The build output in `web/dist` is fully static and path-independent (`base: './'`), so it can
 be published at a domain root or under a subpath without configuration. The live site at
-<https://dect.juan-luke.com> is a static deploy of that folder.
+<https://libreyolo.juan-luke.com> is a static deploy of that folder.
 
 On a static host (Vercel, Netlify, GitHub Pages, nginx):
 
