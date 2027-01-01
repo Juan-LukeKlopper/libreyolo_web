@@ -4,15 +4,17 @@ import {
   addSample,
   deleteModel,
   fileUrl,
+  getDatasets,
   getModel,
   getSamples,
   getState,
+  loadSampleDataset,
   putDataset,
   saveModel,
   uploadImage,
 } from './api';
 import { benchmark } from './benchmark';
-import { classColor, drawBaseDetections, drawBoxes } from './detection';
+import { classChipColors, drawBaseDetections, drawBoxes } from './detection';
 import { crossOriginIsolated, sabSupported, simdSupported } from './device';
 import { loadImageFromFile, loadImageFromUrl } from './image';
 import { buildDectOnnx } from './onnx';
@@ -103,8 +105,10 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-function applyChipColor(chip: HTMLElement, color: string): void {
-  chip.style.setProperty('--chip-color', color);
+function applyChipColor(chip: HTMLElement, cls: number): void {
+  const { bg, fg } = classChipColors(cls);
+  chip.style.setProperty('--chip-color', bg);
+  chip.style.color = fg;
 }
 
 function resolveSampleUrl(raw: string): string {
@@ -153,6 +157,14 @@ const detectResultsBody = byId<HTMLTableSectionElement>('detect-results-body');
 const detectResultsEmpty = byId<HTMLParagraphElement>('detect-results-empty');
 const detectBenchBtn = byId<HTMLButtonElement>('detect-benchmark');
 const detectBenchResult = byId<HTMLSpanElement>('detect-bench-result');
+const detectEmptySampleBtn = byId<HTMLButtonElement>('detect-empty-sample');
+const detectCompareBtn = byId<HTMLButtonElement>('detect-compare');
+const comparePanel = byId<HTMLElement>('detect-compare-panel');
+const compareBaseCanvas = byId<HTMLCanvasElement>('compare-base');
+const compareCustomCanvas = byId<HTMLCanvasElement>('compare-custom');
+const compareBaseCap = byId<HTMLElement>('compare-base-cap');
+const compareCustomCap = byId<HTMLElement>('compare-custom-cap');
+const compareNote = byId<HTMLElement>('compare-note');
 
 // Dataset
 const classChipsEl = byId<HTMLDivElement>('class-chips');
@@ -180,6 +192,8 @@ const editorDeleteBtn = byId<HTMLButtonElement>('editor-delete-box');
 const editorCoords = byId<HTMLSpanElement>('editor-coords');
 const editorSaveStatus = byId<HTMLSpanElement>('editor-save-status');
 const editorCanvas = byId<HTMLCanvasElement>('editor-canvas');
+const editorBoxList = byId<HTMLDivElement>('editor-box-list');
+const datasetLoadSampleBtn = byId<HTMLButtonElement>('dataset-load-sample');
 
 // Train
 const trainStatImages = byId<HTMLDivElement>('train-stat-images');
@@ -210,6 +224,8 @@ const trainSuccess = byId<HTMLDivElement>('train-success');
 const trainSuccessText = byId<HTMLParagraphElement>('train-success-text');
 const trainOpenDetectBtn = byId<HTMLButtonElement>('train-open-detect');
 const trainDownloadOnnxBtn = byId<HTMLButtonElement>('train-download-onnx');
+const trainLoadSampleBtn = byId<HTMLButtonElement>('train-load-sample');
+const trainCompareBtn = byId<HTMLButtonElement>('train-compare');
 
 // ---------------------------------------------------------------------------
 // Application state
@@ -231,6 +247,7 @@ function showTab(name: TabName): void {
     const active = tab === name;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    btn.tabIndex = active ? 0 : -1;
   }
   views.detect.hidden = name !== 'detect';
   views.dataset.hidden = name !== 'dataset';
@@ -363,7 +380,7 @@ function renderClassChips(): void {
   classEmpty.hidden = state.classes.length > 0;
   state.classes.forEach((name, idx) => {
     const chip = el('span', 'class-chip editable');
-    applyChipColor(chip, classColor(idx));
+    applyChipColor(chip, idx);
     const label = el('span', 'chip-label', name);
     const count = el('span', 'chip-count', String(classBoxCount(idx)));
     const del = el('button', 'chip-del', '×');
@@ -411,7 +428,7 @@ function renderDatasetGrid(): void {
     } else {
       for (const clsIdx of Array.from(used).sort((a, b) => a - b)) {
         const chip = el('span', 'class-chip', state.classes[clsIdx] ?? `class ${clsIdx}`);
-        applyChipColor(chip, classColor(clsIdx));
+        applyChipColor(chip, clsIdx);
         chipRow.append(chip);
       }
     }
@@ -651,9 +668,56 @@ async function loadSamples(): Promise<void> {
   }
 }
 
+let sourceSheetOpen = false;
+let sourceSheetReturnFocus: HTMLElement | null = null;
+
 function setSourcePanelOpen(open: boolean): void {
+  if (open === sourceSheetOpen) return;
+  sourceSheetOpen = open;
   detectSourcePanel.classList.toggle('open', open);
   detectPickBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  const background = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '.topbar, .tabs, #view-detect > .stage-col, #view-detect > .control-col, #view-detect > .results-col',
+    ),
+  );
+  for (const node of background) (node as HTMLElement & { inert: boolean }).inert = open;
+  if (open) {
+    sourceSheetReturnFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : detectPickBtn;
+    detectDropzone.focus();
+  } else {
+    const back = sourceSheetReturnFocus;
+    sourceSheetReturnFocus = null;
+    if (back && back.isConnected && back.getClientRects().length > 0) back.focus();
+  }
+}
+
+function trapFocus(container: HTMLElement, ev: KeyboardEvent): void {
+  const focusables = Array.from(
+    container.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, canvas[tabindex], [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((node) => !node.hasAttribute('disabled') && node.getClientRects().length > 0);
+  if (focusables.length === 0) {
+    ev.preventDefault();
+    return;
+  }
+  const first = focusables[0] as HTMLElement;
+  const last = focusables[focusables.length - 1] as HTMLElement;
+  const active = document.activeElement;
+  if (!container.contains(active)) {
+    ev.preventDefault();
+    (ev.shiftKey ? last : first).focus();
+    return;
+  }
+  if (ev.shiftKey && active === first) {
+    ev.preventDefault();
+    last.focus();
+  } else if (!ev.shiftKey && active === last) {
+    ev.preventDefault();
+    first.focus();
+  }
 }
 
 function renderDetectSamplesGrid(): void {
@@ -761,8 +825,50 @@ let editorHandle: EditorHandle | null = null;
 let editingImageId: string | null = null;
 let editorOpenToken = 0;
 
+let editorReturnFocus: HTMLElement | null = null;
+
+function setEditorBackgroundInert(inert: boolean): void {
+  const nodes = Array.from(
+    document.querySelectorAll<HTMLElement>('.topbar, .tabs, #dataset-images-panel, .classes-block'),
+  );
+  for (const node of nodes) (node as HTMLElement & { inert: boolean }).inert = inert;
+}
+
+function renderEditorBoxList(): void {
+  editorBoxList.replaceChildren();
+  if (editingImageId === null) return;
+  const image = state.images.find((i) => i.id === editingImageId);
+  if (!image) return;
+  if (image.boxes.length === 0) {
+    editorBoxList.append(
+      el('p', 'muted small', 'No boxes yet. Drag on the photo to draw one, or press N.'),
+    );
+    return;
+  }
+  image.boxes.forEach((b, i) => {
+    const row = el('div', 'box-row');
+    const label = el(
+      'button',
+      'box-row-main',
+      `Box ${i + 1} · ${state.classes[b.cls] ?? `class ${b.cls}`} · ${Math.round(b.x2 - b.x1)}×${Math.round(b.y2 - b.y1)}`,
+    );
+    label.type = 'button';
+    label.addEventListener('click', () => editorHandle?.selectBox(i));
+    const del = el('button', 'box-row-del', 'Delete');
+    del.type = 'button';
+    del.setAttribute('aria-label', `Delete box ${i + 1}`);
+    del.addEventListener('click', () => {
+      editorHandle?.selectBox(i);
+      editorHandle?.deleteSelected();
+    });
+    row.append(label, del);
+    editorBoxList.append(row);
+  });
+}
+
 function closeEditor(): void {
   editorOpenToken++;
+  const wasOpen = !datasetEditor.hidden || editingImageId !== null;
   if (editorHandle) {
     editorHandle.destroy();
     editorHandle = null;
@@ -772,9 +878,22 @@ function closeEditor(): void {
   datasetImagesPanel.hidden = false;
   editorClassSelect.replaceChildren();
   editorDeleteBtn.disabled = true;
+  editorBoxList.replaceChildren();
+  setEditorBackgroundInert(false);
+  if (wasOpen) {
+    let target: HTMLElement | null =
+      editorReturnFocus && editorReturnFocus.isConnected ? editorReturnFocus : null;
+    editorReturnFocus = null;
+    if (!target) {
+      target = datasetGrid.querySelector<HTMLElement>('.image-card .image-actions button');
+    }
+    if (target) target.focus();
+  }
 }
 
 async function openEditorForImage(imageId: string): Promise<void> {
+  const returnFocus =
+    document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const image = state.images.find((i) => i.id === imageId);
   if (!image) {
     showBanner('Image not found in dataset.');
@@ -824,6 +943,7 @@ async function openEditorForImage(imageId: string): Promise<void> {
       renderDatasetGrid();
       renderTrainStats();
       renderClassChips();
+      renderEditorBoxList();
       markDatasetChanged();
     },
     onSelect: (box: Box | null) => {
@@ -838,6 +958,10 @@ async function openEditorForImage(imageId: string): Promise<void> {
     },
   });
   populateEditorClassSelect();
+  editorReturnFocus = returnFocus;
+  setEditorBackgroundInert(true);
+  renderEditorBoxList();
+  editorCanvas.focus();
 }
 
 // ---------------------------------------------------------------------------
@@ -903,12 +1027,18 @@ async function loadDetectSample(item: SampleItem): Promise<void> {
   }
 }
 
+let suppressNextAutoRun = false;
+
 function setDetectImage(img: HTMLImageElement, source: DetectSource): void {
   detectImg = img;
   detectSource = source;
   setSourcePanelOpen(false);
   drawPlainPreview(img);
   detectEmpty.hidden = true;
+  detectCanvas.setAttribute(
+    'aria-label',
+    `Detection preview of ${sourceLabel(source)}, running detection`,
+  );
   detectPreviewCopy.textContent = `${sourceLabel(source)} · ${img.naturalWidth}×${img.naturalHeight}`;
   detectResultsBody.replaceChildren();
   detectResultsEmpty.hidden = false;
@@ -916,6 +1046,10 @@ function setDetectImage(img: HTMLImageElement, source: DetectSource): void {
   detectBenchResult.textContent = '';
   detectLatency.textContent = 'Running…';
   syncDetectButtons();
+  if (suppressNextAutoRun) {
+    suppressNextAutoRun = false;
+    return;
+  }
   void runDetect();
 }
 
@@ -1028,6 +1162,7 @@ function syncDetectButtons(): void {
   const ready = mode === 'custom' ? state.model !== null : true;
   detectRunBtn.disabled = !hasImg || detectRunning;
   detectBenchBtn.disabled = !hasImg || detectRunning || !ready;
+  detectCompareBtn.disabled = !hasImg || detectRunning || state.model === null;
   detectEditBtn.disabled = !hasImg;
   detectNoModel.hidden = state.model !== null;
 }
@@ -1055,7 +1190,7 @@ function renderCustomResults(dets: Detection[]): void {
     const tr = el('tr');
     const tdClass = el('td');
     const chip = el('span', 'class-chip', state.classes[d.cls] ?? `class ${d.cls}`);
-    applyChipColor(chip, classColor(d.cls));
+    applyChipColor(chip, d.cls);
     tdClass.append(chip);
 
     const tdConf = el('td', 'num', d.conf.toFixed(3));
@@ -1083,7 +1218,7 @@ function renderBaseResults(dets: BaseDetection[], img: HTMLImageElement): void {
     const tr = el('tr');
     const tdClass = el('td');
     const chip = el('span', 'class-chip', d.label);
-    applyChipColor(chip, classColor(d.classId));
+    applyChipColor(chip, d.classId);
     tdClass.append(chip);
 
     const tdConf = el('td', 'num', d.score.toFixed(3));
@@ -1145,6 +1280,10 @@ async function runDetect(): Promise<void> {
       detectCanvas.height = img.naturalHeight || img.height;
       drawBoxes(detectCanvas, img, detections, state.classes);
       renderCustomResults(detections);
+      detectCanvas.setAttribute(
+        'aria-label',
+        `Detection preview of ${sourceLabel(detectSource)} · ${plural(detections.length, 'detection')}`,
+      );
       detectLatency.textContent = `${fmtNum(ms)} ms · custom dect-nano · ${plural(detections.length, 'detection')}`;
       detectStatus.textContent = `done in ${fmtNum(ms)} ms`;
     } else if (mode === 'base-yolo') {
@@ -1161,6 +1300,10 @@ async function runDetect(): Promise<void> {
       detectCanvas.height = img.naturalHeight || img.height;
       drawBaseDetections(detectCanvas, img, detections, conf);
       renderBaseResults(detections, img);
+      detectCanvas.setAttribute(
+        'aria-label',
+        `Detection preview of ${sourceLabel(detectSource)} · ${plural(detections.length, 'detection')}`,
+      );
       detectLatency.textContent = `${fmtNum(ms)} ms · LibreYOLO26 (COCO) · ${plural(detections.length, 'detection')}`;
       detectStatus.textContent = `done in ${fmtNum(ms)} ms`;
     } else {
@@ -1178,6 +1321,10 @@ async function runDetect(): Promise<void> {
       detectCanvas.height = img.naturalHeight || img.height;
       drawBaseDetections(detectCanvas, img, kept, conf);
       renderBaseResults(kept, img);
+      detectCanvas.setAttribute(
+        'aria-label',
+        `Detection preview of ${sourceLabel(detectSource)} · ${plural(kept.length, 'detection')}`,
+      );
       detectLatency.textContent = `${fmtNum(ms)} ms · SSDLite (COCO) · ${plural(kept.length, 'detection')}`;
       detectStatus.textContent = `done in ${fmtNum(ms)} ms`;
     }
@@ -1185,6 +1332,7 @@ async function runDetect(): Promise<void> {
     if (token !== detectRunToken) return;
     const msg = errorMessage(e);
     detectStatus.textContent = '';
+    detectCanvas.setAttribute('aria-label', `Detection preview of ${sourceLabel(detectSource)} · detection failed`);
     detectLatency.textContent = `Detection failed: ${msg}`;
     detectResultsBody.replaceChildren();
     detectResultsEmpty.hidden = false;
@@ -1278,6 +1426,129 @@ async function openDetectImageInEditor(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Bundled sample dataset + base-vs-custom comparison
+// ---------------------------------------------------------------------------
+interface HoldoutImage {
+  name: string;
+  url: string;
+}
+
+let holdoutImages: HoldoutImage[] = [];
+
+async function loadSampleSet(): Promise<boolean> {
+  datasetStatus.textContent = 'Loading sample dataset…';
+  try {
+    const res = await loadSampleDataset('field-marks');
+    state.classes = res.classes;
+    state.images = res.images;
+    if (res.holdout.length > 0) holdoutImages = res.holdout;
+    savedRevision = datasetRevision;
+    updateSaveStatusText('saved', 'ok');
+    refreshDatasetViews();
+    syncModeSelect();
+    syncDetectButtons();
+    if (
+      trainEpochsInput.value === '30' &&
+      trainLrInput.value === '0.001' &&
+      trainBatchInput.value === '8'
+    ) {
+      trainEpochsInput.value = '150';
+      trainLrInput.value = '0.01';
+      trainBatchInput.value = '2';
+    }
+    updateTrainControls();
+    let msg = `Sample dataset loaded: ${plural(res.added, 'image')} and ${plural(state.classes.length, 'class', 'classes')}, ${plural(totalBoxes(), 'box', 'boxes')}.`;
+    if (res.skipped > 0) msg += ` ${res.skipped} image(s) were already in the dataset.`;
+    datasetStatus.textContent = msg;
+    return true;
+  } catch (e) {
+    const msg = errorMessage(e);
+    datasetStatus.textContent = `Could not load sample dataset: ${msg}`;
+    showBanner(`Could not load sample dataset: ${msg}`);
+    return false;
+  }
+}
+
+async function runCompare(): Promise<void> {
+  const img = detectImg;
+  if (!img || !state.model) return;
+  const conf = readConfidence();
+  comparePanel.hidden = false;
+  compareNote.textContent = 'Comparing the base detector with your model…';
+  try {
+    const yolo = await ensureYoloRunner();
+    const baseDets = await yolo.detect(img, conf);
+    const runner = await ensureCustomRunner();
+    const model = state.model;
+    if (!model) throw new Error('No custom model available.');
+    const customDets = await detectCustom(runner, img, model.n_classes, conf);
+    const w = img.naturalWidth || img.width || 640;
+    const h = img.naturalHeight || img.height || 400;
+    compareBaseCanvas.width = w;
+    compareBaseCanvas.height = h;
+    compareCustomCanvas.width = w;
+    compareCustomCanvas.height = h;
+    drawBaseDetections(compareBaseCanvas, img, baseDets, conf);
+    drawBoxes(compareCustomCanvas, img, customDets, state.classes);
+    compareBaseCap.textContent = `LibreYOLO26 (base) · ${plural(baseDets.length, 'detection')}`;
+    compareCustomCap.textContent = `Your model · ${plural(customDets.length, 'detection')}`;
+    const baseNames = baseDets
+      .slice(0, 6)
+      .map((d) => d.label)
+      .join(', ');
+    const customNames = customDets
+      .slice(0, 6)
+      .map((d) => state.classes[d.cls] ?? `class ${d.cls}`)
+      .join(', ');
+    compareBaseCanvas.setAttribute(
+      'aria-label',
+      `Base model output: ${plural(baseDets.length, 'detection')}${baseNames ? `, ${baseNames}` : ''}`,
+    );
+    compareCustomCanvas.setAttribute(
+      'aria-label',
+      `Custom model output: ${plural(customDets.length, 'detection')}${customNames ? `, ${customNames}` : ''}`,
+    );
+    compareNote.textContent = `Base model labels COCO objects it was trained on; your model only knows ${state.classes.length} classe${state.classes.length === 1 ? '' : 's'}: ${state.classes.join(', ')}.`;
+  } catch (e) {
+    comparePanel.hidden = true;
+    compareNote.textContent = '';
+    showBanner(`Compare failed: ${errorMessage(e)}`);
+  } finally {
+    syncDetectButtons();
+  }
+}
+
+async function compareOnNewImage(): Promise<void> {
+  if (!state.model) return;
+  try {
+    if (holdoutImages.length === 0) {
+      const list = await getDatasets();
+      const ds = list.items.find((d) => d.id === 'field-marks') ?? list.items[0];
+      if (ds) {
+        holdoutImages = ds.holdout.map((name) => ({
+          name,
+          url: `files/datasets/${encodeURIComponent(ds.id)}/${encodeURIComponent(name)}`,
+        }));
+      }
+    }
+    const item = holdoutImages[0];
+    if (!item) throw new Error('No holdout image found. Load the sample dataset first.');
+    const res = await fetch(resolveSampleUrl(item.url));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    const file = new File([blob], item.name, { type: blob.type || 'image/png' });
+    showTab('detect');
+    suppressNextAutoRun = true;
+    await loadDetectFile(file);
+    detectLatency.textContent = 'Comparing base and custom models…';
+    comparePanel.hidden = false;
+    await runCompare();
+  } catch (e) {
+    showBanner(`Could not open the comparison image: ${errorMessage(e)}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Train
 // ---------------------------------------------------------------------------
 let trainRunning = false;
@@ -1301,6 +1572,8 @@ function updateTrainControls(): void {
   trainCancelBtn.disabled = !trainRunning;
   trainDeleteModelBtn.hidden = state.model === null;
   trainDeleteModelBtn.disabled = trainRunning || state.model === null;
+
+  trainLoadSampleBtn.hidden = trainRunning || (!noClasses && !noBoxes);
 
   if (trainRunning) {
     trainHint.hidden = true;
@@ -1714,7 +1987,37 @@ function wireEvents(): void {
       const tab = btn.dataset['tab'];
       if (tab === 'detect' || tab === 'dataset' || tab === 'train') showTab(tab);
     });
+    btn.addEventListener('keydown', (ev: KeyboardEvent) => {
+      const idx = tabButtons.indexOf(btn);
+      let next = -1;
+      if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') next = (idx + 1) % tabButtons.length;
+      else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp')
+        next = (idx - 1 + tabButtons.length) % tabButtons.length;
+      else if (ev.key === 'Home') next = 0;
+      else if (ev.key === 'End') next = tabButtons.length - 1;
+      if (next < 0) return;
+      ev.preventDefault();
+      const target = tabButtons[next];
+      if (!target) return;
+      const tab = target.dataset['tab'];
+      if (tab === 'detect' || tab === 'dataset' || tab === 'train') {
+        showTab(tab);
+        target.focus();
+      }
+    });
   }
+
+  document.addEventListener('keydown', (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape' && sourceSheetOpen) {
+      ev.preventDefault();
+      setSourcePanelOpen(false);
+      return;
+    }
+    if (ev.key === 'Tab') {
+      if (sourceSheetOpen) trapFocus(detectSourcePanel, ev);
+      else if (editingImageId !== null && !datasetEditor.hidden) trapFocus(datasetEditor, ev);
+    }
+  });
 
   // ---- Detect ----
   detectModeSelect.addEventListener('change', () => {
@@ -1730,10 +2033,16 @@ function wireEvents(): void {
   detectBenchBtn.addEventListener('click', () => void runDetectBenchmark());
   detectEditBtn.addEventListener('click', () => void openDetectImageInEditor());
 
-  detectPickBtn.addEventListener('click', () => {
-    const open = !detectSourcePanel.classList.contains('open');
-    setSourcePanelOpen(open);
+  detectPickBtn.addEventListener('click', () => setSourcePanelOpen(!sourceSheetOpen));
+  detectEmptySampleBtn.addEventListener('click', () => {
+    void loadSampleSet().then((ok) => {
+      if (ok) {
+        showTab('dataset');
+        views.dataset.focus();
+      }
+    });
   });
+  detectCompareBtn.addEventListener('click', () => void runCompare());
   detectSourceClose.addEventListener('click', () => setSourcePanelOpen(false));
 
   detectDropzone.addEventListener('click', () => detectFileInput.click());
@@ -1800,6 +2109,7 @@ function wireEvents(): void {
   });
 
   datasetExportBtn.addEventListener('click', () => handleExportDataset());
+  datasetLoadSampleBtn.addEventListener('click', () => void loadSampleSet());
 
   // Editor
   editorBackBtn.addEventListener('click', () => closeEditor());
@@ -1819,6 +2129,8 @@ function wireEvents(): void {
     trainCancelBtn.disabled = true;
     trainStatusEl.textContent = 'cancelling…';
   });
+  trainLoadSampleBtn.addEventListener('click', () => void loadSampleSet());
+  trainCompareBtn.addEventListener('click', () => void compareOnNewImage());
   trainOpenDetectBtn.addEventListener('click', () => {
     if (state.model) {
       detectModeSelect.value = 'custom';

@@ -125,3 +125,34 @@ export async function deleteModel(): Promise<void> {
   const res = await fetch(apiUrl('api/model'), { method: 'DELETE' });
   await expectOk(res, 'DELETE api/model');
 }
+
+export interface BundledDataset {
+  id: string;
+  title: string;
+  description: string;
+  classes: string[];
+  images: number;
+  holdout: string[];
+}
+
+export interface LoadSampleDatasetResult {
+  classes: string[];
+  images: DatasetImage[];
+  added: number;
+  skipped: number;
+  holdout: { name: string; url: string }[];
+}
+
+export async function getDatasets(): Promise<{ items: BundledDataset[] }> {
+  const res = await fetch(apiUrl('api/datasets'));
+  return expectJson<{ items: BundledDataset[] }>(res, 'GET api/datasets');
+}
+
+export async function loadSampleDataset(name: string): Promise<LoadSampleDatasetResult> {
+  const res = await fetch(apiUrl('api/dataset/load-sample'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  return expectJson<LoadSampleDatasetResult>(res, 'POST api/dataset/load-sample');
+}

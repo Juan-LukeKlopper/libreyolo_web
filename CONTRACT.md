@@ -133,6 +133,15 @@ headers, cache-control). Add:
   state images → returns entry (w/h from a tiny PNG/JPEG dimension parse in JS — or accept
   `w,h` in the request body).
 - `GET /api/samples` → `{"items":[{"name":"x.jpg","group":"photos","url":"files/samples/photos/x.jpg"}]}`
+  (the `datasets/` folder is reserved for bundled sample datasets and is not listed here).
+- `GET /api/datasets` → bundled sample datasets in `SAMPLES_DIR/datasets/<id>/dataset.json`:
+  `{"items":[{"id":"field-marks","title":"…","description":"…","classes":["cone","ball","crate"],"images":16,"holdout":["holdout-1.png","holdout-2.png"]}]}`.
+- `POST /api/dataset/load-sample` body `{name}` → read `SAMPLES_DIR/datasets/<name>/dataset.json`
+  (`{classes, images:[{name,file,w,h,boxes}], holdout}`), merge its classes into the state
+  (existing names keep their index) and copy any image whose name is not already in the
+  dataset into `STATE_DIR/images/<id>.<ext>` with its ground-truth boxes → saves
+  `dataset.json` → `{"classes","images","added","skipped","holdout":[{"name","url"}]}`.
+- static: `files/datasets/<name>/<file>` → `SAMPLES_DIR/datasets/<name>/<file>` (holdout images).
 - `GET /api/model` → full model.json (with `weights_b64`, standard base64 of LE f64 bytes).
 - `POST /api/model` body = full model.json → validate `Buffer.from(weights_b64,'base64').length == weight_count*8` → write `STATE_DIR/model.json` → `{"ok":true}`.
 - `DELETE /api/model` → delete model.json → `{"ok":true}`.

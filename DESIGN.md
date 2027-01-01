@@ -245,6 +245,27 @@ chips, and `Edit` / `Delete` buttons at 44px. The classes block sits below the i
 a 2-column grid, a full-width orange `Train model` button, a hazard-free orange progress bar,
 a light loss chart (orange training, blue validation) and a hi-vis success card.
 
+## Accessibility
+
+- **Landmarks and headings:** a skip link first in the tab order (`#app-main`), one `h1`
+  (`dect`), an `h2` per screen (a screen-reader-only `Detect` heading opens the detect
+  panel), and `h2` per block.
+- **Keyboard:** the tab bar is an ARIA tablist with roving tabindex and arrow/Home/End keys;
+  the photo sheet and the annotation editor are modal dialogs that set the background
+  `inert`, trap Tab, close on Escape (sheet) and restore focus to the control that opened
+  them. The canvas is a keyboard-operable annotation surface: `N` adds a box, `[`/`]` select,
+  arrows move, `Alt`+arrows resize, `Delete` removes, `Esc` deselects; the box list below it
+  offers the same select/delete actions as buttons.
+- **Names and state:** every control has an accessible name that contains its visible text;
+  class chips pick ink or white text by luminance (`classChipColors`) so every chip and
+  canvas label stays at 4.5:1; the preview canvas carries a live description
+  ("Detection preview of beach.jpg · 17 detections"); async state (detection latency,
+  training status/success, editor coordinates/save state, alerts) are live regions.
+- **Focus:** `:focus-visible` is a 3px ink ring on light surfaces and a 3px hi-vis ring inside
+  the ink editor and on the dark tab bar.
+- **Motion and targets:** `prefers-reduced-motion` stops transitions and the spinner; touch
+  targets stay at 44px or taller.
+
 ## Do's and Don'ts
 
 ### Do:
@@ -255,6 +276,8 @@ a light loss chart (orange training, blue validation) and a hi-vis success card.
 - **Do** use Barlow Condensed for anything that reads as a stencil or a readout, Barlow for
   prose and controls.
 - **Do** separate bands with 2–3px ink rules instead of cards, shadows or gaps.
+- **Do** keep a keyboard path for every pointer action and announce async state in a live
+  region.
 
 ### Don't:
 - **Don't** reintroduce the warm dark proof-desk palette or any dark-mode chrome beyond the

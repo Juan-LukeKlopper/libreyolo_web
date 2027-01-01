@@ -78,6 +78,42 @@
   display: none !important;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: fixed;
+  left: 8px;
+  top: 8px;
+  z-index: 100;
+  padding: 10px 14px;
+  background: var(--ink);
+  color: var(--hi);
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus-visible {
+  transform: none;
+  outline: 3px solid var(--hi);
+  outline-offset: 2px;
+}
+
 html {
   background: var(--hi);
   -webkit-text-size-adjust: 100%;
@@ -143,8 +179,16 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 3px solid var(--mark);
+  outline: 3px solid var(--ink);
   outline-offset: 2px;
+}
+
+.tabs .tab:focus-visible {
+  outline-color: var(--hi);
+}
+
+#dataset-editor :focus-visible {
+  outline-color: var(--hi);
 }
 
 .shell {
@@ -397,6 +441,10 @@ button:disabled {
   text-transform: uppercase;
 }
 
+.canvas-empty .small-btn {
+  margin-top: 8px;
+}
+
 .empty-title {
   font-family: var(--display);
   font-size: 30px;
@@ -409,8 +457,9 @@ button:disabled {
 }
 
 .empty-sub {
-  color: var(--muted);
+  color: var(--ink-soft);
   font-size: 13px;
+  font-weight: 500;
   max-width: 34ch;
 }
 
@@ -607,7 +656,7 @@ input[type='range']::-moz-range-thumb {
 
 .primary {
   background: var(--mark);
-  color: var(--mark-ink);
+  color: var(--ink);
 }
 
 .secondary {
@@ -1009,9 +1058,21 @@ input[type='range']::-moz-range-thumb {
 
 .dataset-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
   margin-bottom: 8px;
+}
+
+.dataset-actions > :first-child {
+  grid-column: 1 / -1;
+}
+
+.empty-state .primary {
+  margin-top: 8px;
+}
+
+.train-sample-btn {
+  margin-top: 10px;
 }
 
 .action-btn {
@@ -1476,6 +1537,95 @@ input[type='range']::-moz-range-thumb {
   flex: 1;
 }
 
+/* ------------------------------------------------------------ compare */
+
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.compare {
+  padding: 0 var(--pad) 18px;
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.compare-cell {
+  margin: 0;
+  border: 2px solid var(--ink);
+  background: var(--stage);
+}
+
+.compare-cell canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.compare-cell figcaption {
+  padding: 8px 10px;
+  background: var(--ink);
+  color: var(--hi);
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.compare > .muted {
+  padding-top: 10px;
+}
+
+/* ------------------------------------------------------------ box list */
+
+.box-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.box-row {
+  display: flex;
+  gap: 6px;
+}
+
+.box-row-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.box-row-del {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 2px solid var(--danger);
+  background: var(--paper);
+  color: var(--danger);
+  font-family: var(--display);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
 /* ------------------------------------------------------------ misc */
 
 .spinner {
@@ -1599,6 +1749,17 @@ input[type='range']::-moz-range-thumb {
   .editor-coords {
     color: var(--hi);
     padding: 8px 2px 0;
+  }
+
+  .box-list {
+    max-height: 132px;
+    overflow-y: auto;
+  }
+
+  .box-row-main {
+    border-color: var(--hi);
+    background: var(--ink-2);
+    color: var(--paper);
   }
 }
 
@@ -1888,6 +2049,18 @@ input[type='range']::-moz-range-thumb {
   #view-train .block {
     padding: 24px 28px;
     border-bottom: 3px solid var(--ink);
+  }
+
+  .compare-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .dataset-actions {
+    grid-template-columns: repeat(4, minmax(140px, max-content));
+  }
+
+  .dataset-actions > :first-child {
+    grid-column: auto;
   }
 
   #view-dataset .block:last-child,

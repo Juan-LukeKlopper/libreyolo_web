@@ -224,6 +224,58 @@ export function classColor(cls: number): string {
   return `hsl(${hue.toFixed(1)}, 72%, 55%)`;
 }
 
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (h < 60) [r, g, b] = [c, x, 0];
+  else if (h < 120) [r, g, b] = [x, c, 0];
+  else if (h < 180) [r, g, b] = [0, c, x];
+  else if (h < 240) [r, g, b] = [0, x, c];
+  else if (h < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  return [r + m, g + m, b + m];
+}
+
+function luminance([r, g, b]: [number, number, number]): number {
+  const f = (v: number) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+
+function contrast(a: [number, number, number], b: [number, number, number]): number {
+  const la = luminance(a);
+  const lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+const WHITE: [number, number, number] = [1, 1, 1];
+const INK: [number, number, number] = [20 / 255, 20 / 255, 15 / 255];
+
+/**
+ * Background and foreground for a class chip or canvas label. The base class hue is
+ * kept; lightness drops only as far as needed to reach 4.5:1 text contrast.
+ */
+export function classChipColors(cls: number): { bg: string; fg: string } {
+  const raw = (cls * 137.508) % 360;
+  const hue = raw < 0 ? raw + 360 : raw;
+  let l = 0.55;
+  for (let i = 0; i < 16; i++) {
+    const rgb = hslToRgb(hue, 0.72, l);
+    const pct = Math.round(l * 100);
+    if (contrast(rgb, WHITE) >= 4.5) {
+      return { bg: `hsl(${hue.toFixed(1)}, 72%, ${pct}%)`, fg: '#ffffff' };
+    }
+    if (contrast(rgb, INK) >= 4.5) {
+      return { bg: `hsl(${hue.toFixed(1)}, 72%, ${pct}%)`, fg: '#14140f' };
+    }
+    l -= 0.03;
+  }
+  return { bg: `hsl(${hue.toFixed(1)}, 72%, 30%)`, fg: '#ffffff' };
+}
+
 export function drawBoxes(
   canvas: HTMLCanvasElement,
   img: HTMLImageElement,
@@ -247,6 +299,7 @@ export function drawBoxes(
 
   for (const d of dets) {
     const color = classColor(d.cls);
+    const labelColors = classChipColors(d.cls);
     const x = d.x1;
     const y = d.y1;
     const bw = Math.max(0, d.x2 - d.x1);
@@ -258,9 +311,9 @@ export function drawBoxes(
     const label = `${name} ${d.conf.toFixed(2)}`;
     const tw = ctx.measureText(label).width + 8;
     const ly = Math.max(0, y - textH);
-    ctx.fillStyle = color;
+    ctx.fillStyle = labelColors.bg;
     ctx.fillRect(x, ly, tw, textH);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = labelColors.fg;
     ctx.fillText(label, x + 4, ly + textH - 4);
   }
 }
@@ -345,6 +398,7 @@ export function drawBaseDetections(
     const bw = (xmax - xmin) * w;
     const bh = (ymax - ymin) * h;
     const color = classColor(d.classId);
+    const labelColors = classChipColors(d.classId);
     ctx.strokeStyle = color;
     ctx.strokeRect(x, y, bw, bh);
 
@@ -352,9 +406,9 @@ export function drawBaseDetections(
     const textH = fontPx + 4;
     const tw = ctx.measureText(label).width + 8;
     const ly = Math.max(0, y - textH);
-    ctx.fillStyle = color;
+    ctx.fillStyle = labelColors.bg;
     ctx.fillRect(x, ly, tw, textH);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = labelColors.fg;
     ctx.fillText(label, x + 4, ly + textH - 4);
   }
 }

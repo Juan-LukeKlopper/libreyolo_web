@@ -13,6 +13,7 @@
     />
   </head>
   <body>
+    <a class="skip-link" href="#app-main">Skip to main content</a>
     <div id="banner" class="banner" role="alert" aria-live="assertive" hidden></div>
 
     <div class="shell">
@@ -78,7 +79,7 @@
         </div>
       </header>
 
-      <main class="app-main">
+      <main class="app-main" id="app-main" tabindex="-1">
         <!-- ================================================================ -->
         <!-- DETECT                                                           -->
         <!-- ================================================================ -->
@@ -89,6 +90,7 @@
           aria-labelledby="tab-detect"
           tabindex="-1"
         >
+          <h2 class="sr-only">Detect</h2>
           <section class="stage-col">
             <div class="canvas-frame" id="detect-canvas-frame">
               <canvas
@@ -97,16 +99,22 @@
                 width="640"
                 height="360"
                 role="img"
-                aria-label="Detection preview"
+                aria-label="Detection preview, no photo loaded"
+                aria-describedby="detect-latency detect-results-empty"
               ></canvas>
               <div class="canvas-empty" id="detect-empty">
                 <span class="empty-cap">No photo yet</span>
                 <span class="empty-title">Pick a photo and mark what is in it</span>
+                <button id="detect-empty-sample" class="secondary small-btn" type="button">
+                  Load sample dataset
+                </button>
               </div>
             </div>
 
             <div class="readout-strip">
-              <p class="readout-main" id="detect-latency">No run yet.</p>
+              <p class="readout-main" id="detect-latency" role="status" aria-live="polite">
+                No run yet.
+              </p>
               <span class="status-text" id="detect-status" role="status" aria-live="polite"></span>
             </div>
 
@@ -165,9 +173,15 @@
             </div>
           </section>
 
-          <section class="source-col source-panel" id="detect-source" aria-label="Image source">
+          <section
+            class="source-col source-panel"
+            id="detect-source"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="detect-source-title"
+          >
             <div class="source-head">
-              <h2>Photo</h2>
+              <h2 id="detect-source-title">Photo</h2>
               <button id="detect-source-close" class="secondary small-btn" type="button">
                 Done
               </button>
@@ -178,7 +192,7 @@
               class="dropzone"
               role="button"
               tabindex="0"
-              aria-label="Drop an image here or click to choose a file"
+              aria-label="Choose a photo: camera roll, files, or drop one here"
             >
               <span class="dropzone-title">Choose a photo</span>
               <span class="dropzone-sub">Camera roll, files, or drop one here</span>
@@ -213,9 +227,14 @@
           <section class="results-col results-panel">
             <div class="col-head">
               <h2>Detections</h2>
-              <button id="detect-benchmark" class="secondary small-btn" type="button" disabled>
-                Benchmark ×10
-              </button>
+              <div class="head-actions">
+                <button id="detect-benchmark" class="secondary small-btn" type="button" disabled>
+                  Benchmark ×10
+                </button>
+                <button id="detect-compare" class="secondary small-btn" type="button" disabled>
+                  Base vs custom
+                </button>
+              </div>
             </div>
             <span
               class="status-text"
@@ -224,7 +243,10 @@
               aria-live="polite"
             ></span>
             <div class="results-wrap">
-              <table class="results-table" aria-label="Detections">
+              <table class="results-table" id="detect-results-table" aria-label="Detections">
+                <caption class="sr-only">
+                  Detected objects: class, confidence and box coordinates
+                </caption>
                 <thead>
                   <tr>
                     <th>Class</th>
@@ -236,6 +258,20 @@
               </table>
               <p class="muted small" id="detect-results-empty">No detections to show yet.</p>
             </div>
+
+            <section class="compare" id="detect-compare-panel" hidden aria-label="Base vs custom comparison">
+              <div class="compare-grid">
+                <figure class="compare-cell">
+                  <canvas id="compare-base" width="640" height="400" role="img" aria-label="Base model output"></canvas>
+                  <figcaption id="compare-base-cap">Base model</figcaption>
+                </figure>
+                <figure class="compare-cell">
+                  <canvas id="compare-custom" width="640" height="400" role="img" aria-label="Custom model output"></canvas>
+                  <figcaption id="compare-custom-cap">Custom model</figcaption>
+                </figure>
+              </div>
+              <p class="muted small" id="compare-note" role="status" aria-live="polite"></p>
+            </section>
           </section>
         </section>
 
@@ -259,7 +295,10 @@
             </div>
 
             <div class="dataset-actions">
-              <label class="action-btn primary" for="dataset-add-files">
+              <button id="dataset-load-sample" class="primary action-btn" type="button">
+                Load sample dataset
+              </button>
+              <label class="action-btn" for="dataset-add-files">
                 Add photos
                 <input
                   type="file"
@@ -301,11 +340,21 @@
             <div class="empty-state" id="dataset-grid-empty">
               <span class="empty-cap">Empty dataset</span>
               <span class="empty-title">Add photos to start annotating</span>
-              <span class="empty-sub">Use Add photos for your own shots or Samples for ready images.</span>
+              <span class="empty-sub">
+                Use Add photos for your own shots, Samples for single photos, or Load sample dataset
+                for 16 pre-annotated scenes across 3 classes.
+              </span>
             </div>
           </div>
 
-          <div class="block editor-panel" id="dataset-editor" hidden>
+          <div
+            class="block editor-panel"
+            id="dataset-editor"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="editor-title"
+            hidden
+          >
             <div class="editor-topbar">
               <button id="editor-back" class="secondary small-btn" type="button">Back</button>
               <h2 id="editor-title">Edit annotations</h2>
@@ -313,7 +362,16 @@
             </div>
 
             <div class="editor-stage">
-              <canvas id="editor-canvas" width="960" height="540" tabindex="0"></canvas>
+              <canvas
+                id="editor-canvas"
+                width="960"
+                height="540"
+                tabindex="0"
+                role="application"
+                aria-roledescription="annotation canvas"
+                aria-label="Annotation canvas"
+                aria-describedby="editor-hint editor-coords"
+              ></canvas>
             </div>
 
             <div class="editor-bar">
@@ -325,11 +383,15 @@
                 Delete box
               </button>
             </div>
-            <p class="muted mono editor-coords" id="editor-coords">no selection</p>
+            <p class="muted mono editor-coords" id="editor-coords" role="status" aria-live="polite">
+              no selection
+            </p>
+            <div class="box-list" id="editor-box-list" role="group" aria-label="Boxes in this image"></div>
             <p class="note" id="editor-hint">
               Drag on empty space to draw a box, tap a box to select it, drag inside to move, drag
-              the handles to resize. If no class exists yet, the first box creates a class named
-              object. Changes autosave to the dataset.
+              the handles to resize. With a keyboard: N adds a box, bracket keys select, arrow keys
+              move, Alt and arrow keys resize, Delete removes. If no class exists yet, the first
+              box creates a class named object. Changes autosave to the dataset.
             </p>
           </div>
 
@@ -452,7 +514,7 @@
               </label>
             </div>
 
-            <p class="train-param-error" id="train-param-error" hidden></p>
+            <p class="train-param-error" id="train-param-error" role="alert" hidden></p>
 
             <div class="train-actions">
               <button id="train-start" class="primary" type="button" disabled>Train model</button>
@@ -466,6 +528,9 @@
             <p class="note" id="train-hint">
               Add at least one class and annotate at least one box in Dataset to enable training.
             </p>
+            <button id="train-load-sample" class="secondary small-btn train-sample-btn" type="button">
+              Load sample dataset
+            </button>
 
             <div class="train-progress-wrap" id="train-progress-wrap" hidden>
               <div
@@ -490,7 +555,8 @@
                 id="train-chart"
                 width="720"
                 height="240"
-                aria-label="Training loss chart"
+                role="img"
+                aria-label="Training loss chart: training loss and validation loss per epoch"
               ></canvas>
               <p class="muted small chart-legend">
                 <span class="legend-loss">training loss</span>
@@ -500,12 +566,15 @@
 
             <div class="train-log" id="train-log" aria-label="Training log"></div>
 
-            <p class="train-error" id="train-error" hidden></p>
+            <p class="train-error" id="train-error" role="alert" hidden></p>
 
             <div class="success-card" id="train-success" hidden>
-              <p id="train-success-text"></p>
+              <p id="train-success-text" role="status" aria-live="polite"></p>
               <div class="action-row">
                 <button id="train-open-detect" class="primary" type="button">Open Detect</button>
+                <button id="train-compare" class="secondary" type="button">
+                  Compare on a new image
+                </button>
                 <button id="train-download-onnx" class="secondary" type="button">
                   Download custom.onnx
                 </button>

@@ -203,3 +203,29 @@ old `scripts/`) remains on disk as history.
   every step; desktop 1280×860 unaffected. `impeccable detect` on the running app: 0 findings.
 - Decision page for the direction round (390×844 sketches of Detect): Field Mark (assigned),
   Cyanotype Plate (pick), category standard; rendered at `.impeccable/` (not committed).
+
+## Round 5 (2027-01-01): accessibility pass + bundled sample dataset
+
+- **Accessibility (WCAG AA, axe-core clean)**: skip link and landmarks; roving-tabindex
+  tablist with arrow/Home/End keys; photo sheet and full-screen editor are modal dialogs with
+  `inert` background, Tab trap, Escape and focus restore; the annotation canvas is keyboard
+  operable (`N` new box, `[`/`]` select, arrows move, `Alt`+arrows resize, `Delete`, `Esc`)
+  with a box list fallback; every control's accessible name includes its visible text; the
+  preview canvas carries a live label; detection latency, training status/success, editor
+  coordinates and alerts are live regions; `classChipColors()` keeps chips and canvas labels
+  at 4.5:1 (unit-tested for 80 class ids); focus ring is ink on light, hi-vis on the ink
+  editor; primary button text switched to ink (5.55:1 on `#ff4d00`).
+  Verified: axe-core 4.x — 0 violations across 7 states × 2 viewports (390×844, 1280×860);
+  Playwright keyboard + accessibility-tree script (`keyboard-a11y.mjs` in session scratch)
+  confirms skip link, tab keys, sheet trap/Escape/restore, keyboard box create/move/resize/
+  delete, editor trap/restore, and named landmarks/tabs/buttons/images/headings.
+- **Bundled sample dataset** (`samples/datasets/field-marks`): 16 synthetic workshop scenes
+  (640×400) with 38 ground-truth boxes across `cone`, `ball`, `crate`, plus 2 holdout scenes
+  not in training. `GET /api/datasets`, `POST /api/dataset/load-sample` (merge by name,
+  class remap), static `files/datasets/<name>/<file>`.
+- **One-tap flow**: Dataset → `Load sample dataset` (pre-fills train params 150 epochs /
+  lr 0.01 / batch 2 when still at defaults); Train → `Train model` (~30 s, final loss ~0.6);
+  Train success → `Compare on a new image` loads holdout-1 and runs base LibreYOLO26 and the
+  custom model side by side in the Detect tab (`Base vs custom` button also re-runs it on any
+  loaded photo). Verified end to end at 390×844: base labels both objects `vase`; the custom
+  model finds `cone` 0.46 and `ball` 0.76 on the holdout.

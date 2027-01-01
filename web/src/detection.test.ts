@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { classColor, decodeOutput, decodeSSDLite, iou, sigmoid } from './detection';
+import { classChipColors, classColor, decodeOutput, decodeSSDLite, iou, sigmoid } from './detection';
 import type { Detection } from './types';
 
 const GRID_W = 16;
@@ -244,5 +244,44 @@ describe('decodeSSDLite', () => {
         'detection_classes:0': tensor(new Float32Array([3])),
       }),
     ).toThrow(/numeric/);
+  });
+});
+
+describe('classChipColors', () => {
+  function lum(hsl: string): number {
+    const m = /hsl\(([\d.]+),\s*([\d.]+)%,\s*([\d.]+)%\)/.exec(hsl);
+    if (!m) throw new Error(`bad colour ${hsl}`);
+    const h = Number(m[1]);
+    const s = Number(m[2]) / 100;
+    const l = Number(m[3]) / 100;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const mm = l - c / 2;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    if (h < 60) [r, g, b] = [c, x, 0];
+    else if (h < 120) [r, g, b] = [x, c, 0];
+    else if (h < 180) [r, g, b] = [0, c, x];
+    else if (h < 240) [r, g, b] = [0, x, c];
+    else if (h < 300) [r, g, b] = [x, 0, c];
+    else [r, g, b] = [c, 0, x];
+    const f = (v: number) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    return 0.2126 * f(r + mm) + 0.7152 * f(g + mm) + 0.0722 * f(b + mm);
+  }
+  function hexLum(hex: string): number {
+    const c = hex.replace('#', '');
+    const ch = [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+    const f = (v: number) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    return 0.2126 * f(ch[0] as number) + 0.7152 * f(ch[1] as number) + 0.0722 * f(ch[2] as number);
+  }
+  it('keeps chip text at 4.5:1 or better for every class index', () => {
+    for (let cls = 0; cls < 80; cls++) {
+      const { bg, fg } = classChipColors(cls);
+      const l1 = lum(bg);
+      const l2 = hexLum(fg);
+      const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
