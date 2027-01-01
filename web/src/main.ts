@@ -8,6 +8,8 @@ import {
   getModel,
   getSamples,
   getState,
+  holdoutUrl,
+  initStorage,
   loadSampleDataset,
   putDataset,
   saveModel,
@@ -1527,7 +1529,7 @@ async function compareOnNewImage(): Promise<void> {
       if (ds) {
         holdoutImages = ds.holdout.map((name) => ({
           name,
-          url: `files/datasets/${encodeURIComponent(ds.id)}/${encodeURIComponent(name)}`,
+          url: holdoutUrl(ds.id, name),
         }));
       }
     }
@@ -2149,6 +2151,11 @@ function wireEvents(): void {
 // ---------------------------------------------------------------------------
 async function boot(): Promise<void> {
   renderDeviceBadges();
+  try {
+    await initStorage();
+  } catch {
+    // Storage probe failed; getState reports the real error next.
+  }
   renderDetectSampleSelect();
   renderDatasetSamplesPanel();
   drawLossChart([], []);

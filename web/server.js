@@ -133,6 +133,20 @@ async function sendFile(req, res, filePath) {
   }
   const ext = path.extname(filePath).toLowerCase();
   const isDocument = ext === '.html';
+  if (isDocument) {
+    // Tells the client that the state API lives behind this server (a static
+    // deploy of the same build does not inject this flag and uses IndexedDB).
+    const text = data.toString('utf8');
+    if (text.includes('</head>')) {
+      data = Buffer.from(
+        text.replace(
+          '</head>',
+          '<meta name="dect-server" content="1" /><script>window.__DECT_SERVER__=true;</script></head>',
+        ),
+        'utf8',
+      );
+    }
+  }
   res.writeHead(200, {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     ...SECURITY_HEADERS,

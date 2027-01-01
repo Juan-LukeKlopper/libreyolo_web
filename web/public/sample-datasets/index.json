@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "id": "field-marks",
+      "title": "Field-mark scenes",
+      "description": "16 synthetic workshop scenes with ground-truth boxes for three classes: orange cone, blue ball, green crate. Two holdout scenes are kept out of training.",
+      "classes": [
+        "cone",
+        "ball",
+        "crate"
+      ],
+      "images": 16,
+      "holdout": [
+        "holdout-1.png",
+        "holdout-2.png"
+      ]
+    }
+  ]
+}

@@ -148,6 +148,11 @@ headers, cache-control). Add:
 - static: `files/state/<rel>` → STATE_DIR, `files/samples/<group>/<file>` → SAMPLES_DIR,
   everything else → ROOT (as demo). Unknown `/api/*` → 404 JSON. Errors: `{detail}` JSON.
 - Headers on every response incl. API: COOP `same-origin`, COEP `require-corp`, CORP `same-origin`.
+- `server.js` injects `<meta name="dect-server" content="1"><script>window.__DECT_SERVER__=true;</script>`
+  before `</head>` in the served HTML. A static build (no `server.js`) does not carry the flag;
+  the client then uses its IndexedDB storage backend (`api.ts`) instead of `/api/*`, and reads
+  `samples/photos.json`, `sample-datasets/index.json` and `sample-datasets/<id>/*` from
+  `web/public/`.
 
 `STATE_DIR` layout: `images/`, `dataset.json` (`{classes, images}`), `model.json`.
 

@@ -5,6 +5,11 @@
 declare global {
   const ort: typeof import('onnxruntime-web');
 
+  interface Window {
+    // Injected into index.html by server.js; absent on a static deploy.
+    __DECT_SERVER__?: boolean;
+  }
+
   // Chrome-only device-memory API; absent on Firefox/Safari.
   interface Navigator {
     readonly deviceMemory?: number;

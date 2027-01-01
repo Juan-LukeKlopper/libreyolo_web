@@ -1,0 +1,54 @@
+{
+  "items": [
+    {
+      "name": "beach.jpg",
+      "group": "photos",
+      "url": "samples/photos/beach.jpg"
+    },
+    {
+      "name": "dogs.jpg",
+      "group": "photos",
+      "url": "samples/photos/dogs.jpg"
+    },
+    {
+      "name": "sample-01.jpg",
+      "group": "photos",
+      "url": "samples/photos/sample-01.jpg"
+    },
+    {
+      "name": "sample-02.jpg",
+      "group": "photos",
+      "url": "samples/photos/sample-02.jpg"
+    },
+    {
+      "name": "sample-03.jpg",
+      "group": "photos",
+      "url": "samples/photos/sample-03.jpg"
+    },
+    {
+      "name": "sample-04.jpg",
+      "group": "photos",
+      "url": "samples/photos/sample-04.jpg"
+    },
+    {
+      "name": "sample-05.jpg",
+      "group": "photos",
+      "url": "samples/photos/sample-05.jpg"
+    },
+    {
+      "name": "sample-06.jpg",
+      "group": "photos",
+      "url": "samples/photos/sample-06.jpg"
+    },
+    {
+      "name": "sample-07.jpg",
+      "group": "photos",
+      "url": "samples/photos/sample-07.jpg"
+    },
+    {
+      "name": "sample-08.jpg",
+      "group": "photos",
+      "url": "samples/photos/sample-08.jpg"
+    }
+  ]
+}

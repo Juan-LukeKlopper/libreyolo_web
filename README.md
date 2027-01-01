@@ -229,3 +229,29 @@ old `scripts/`) remains on disk as history.
   custom model side by side in the Detect tab (`Base vs custom` button also re-runs it on any
   loaded photo). Verified end to end at 390×844: base labels both objects `vase`; the custom
   model finds `cone` 0.46 and `ball` 0.76 on the holdout.
+
+## Round 6 (2027-01-01): static-deploy mode (Vercel preview) with client persistence
+
+`server.js` and its `/api/*` state routes do not exist on a static host (Vercel preview returned
+404 on `POST api/dataset/load-sample`), so the app now detects its backend at runtime and
+runs end to end with **zero server**:
+
+- **Static sample assets** under `web/public/`: `samples/photos/` + `samples/photos.json`
+  (sample picker), `sample-datasets/field-marks/` (16 images, `dataset.json`, holdouts) and
+  `sample-datasets/index.json`. These mirror the repo's `samples/` folder and ship in `dist/`.
+- **Client-side storage fallback** (`web/src/api.ts`): when the page was not served by
+  `server.js`, every state operation uses **IndexedDB** (DB `dect`: `kv` for the dataset and
+  the model file, `images` for blobs; object URLs are minted per image). Covers dataset
+  classes/boxes, uploaded and sample images, the sample-dataset loader, model save/delete, and
+  state reload across page refreshes.
+- **Runtime detection**: `server.js` injects `<script>window.__DECT_SERVER__=true</script>`
+  into `index.html` when it serves the build; the client checks that flag (no probe request, so
+  no 404 noise in the console on a static host). `document.body.dataset.storage` is `server`
+  or `local`.
+- **Verified against a plain static server** (`python3 -m http.server --directory web/dist`,
+  no API routes): 390×844 — load sample dataset (16 images · 3 classes · 38 boxes), touch-draw
+  a box and persist it (39 boxes), train preset 150/0.01/2 runs to completion (loss 0.68),
+  compare shows base `vase, vase` vs custom `ball, cone, ball`; reload keeps dataset, classes
+  and the trained model (badge `Custom model: 3 classes · 150 epochs`); 0 console errors, no
+  horizontal scroll; 360×800 checked; axe-core 0 violations in both static and server modes.
+  Local `server.js` mode re-verified (flag injected, full example run clean).
