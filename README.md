@@ -94,6 +94,7 @@ Environment variables: `PORT` (default `8765`), `ROOT` (default `web/dist`), `ST
 cd web
 npm test                                        # vitest run (unit tests)
 npm run typecheck                               # tsc --noEmit (app + config)
+npm run lint                                    # eslint
 
 cargo test --manifest-path wasm/Cargo.toml      # Rust kernel tests (no wasm needed)
 ```

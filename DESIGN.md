@@ -113,7 +113,6 @@ dect looks like the kit a site surveyor carries: a hi-vis vest, a roll of hazard
 black marker and a pad of paper sheets. The interface is the marking language of the physical
 world, applied to pixels. The shell is saturated hi-vis yellow with ink black rules and type;
 the work happens on paper sheets; the photo sits on an ink stage with orange bracket marks.
-This replaces the previous warm dark "proof desk" entirely — it is not a repaint of it.
 
 The physical scene forces the palette: a phone held one-handed outdoors, in daylight, glanced
 at between shots. Hi-vis yellow reads in sunlight, ink black holds contrast on paper, and the
@@ -280,8 +279,7 @@ a light loss chart (orange training, blue validation) and a hi-vis success card.
   region.
 
 ### Don't:
-- **Don't** reintroduce the warm dark proof-desk palette or any dark-mode chrome beyond the
-  ink stage.
+- **Don't** add dark-mode chrome beyond the ink stage.
 - **Don't** round corners, add shadows, glows, glass or gradient text.
 - **Don't** put hover-only affordances on controls that matter on touch.
 - **Don't** use monospace outside coordinates, logs and code.
