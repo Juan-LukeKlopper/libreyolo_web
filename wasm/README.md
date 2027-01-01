@@ -26,15 +26,19 @@ cargo test --manifest-path wasm/Cargo.toml
 ```
 
 Unit tests cover: xorshift32 PRNG vectors (incl. seed 0 fallback), Glorot init
-against independently computed reference values, `weight_count`, forward shape /
-finiteness / naive-reference parity / conv1 taps, hand-computed loss values,
-P == 0 edge case, finite-difference gradient checks (~20 params across conv1,
-conv2, conv3, head weights and all biases, plus an objectness-only P == 0 check),
-Adam semantics, weights get/set roundtrip, and the exported C ABI smoke test.
+against independently computed reference values (f32 tolerance), `weight_count`,
+forward shape / finiteness / naive-reference parity / conv1 taps, hand-computed
+loss values, P == 0 edge case, finite-difference gradient checks (~20 params
+across conv1, conv2, conv3, head weights and all biases, plus an objectness-only
+P == 0 check), Adam semantics, weights get/set roundtrip, partial-batch gradient
+shards summing to the full batch (worker equivalence), and the exported C ABI
+smoke test incl. `grad_accum` + `apply_grads` == `train_step`.
 
 ## Exports (WebAssembly module)
 
-All numeric values are `f64`; `usize` parameters are wasm `i32`.
+External numeric values are `f64`; `usize` parameters are wasm `i32`. Internally
+the kernel computes in f32 (NHWC activations, f32x4 SIMD, weights cached in
+transposed layouts); the canonical f64 weight order below is unchanged.
 
 | export | signature | notes |
 |---|---|---|
@@ -48,6 +52,9 @@ All numeric values are `f64`; `usize` parameters are wasm `i32`.
 | `forward` | `(img: *const f64, out: *mut f64)` | `img` = `3*72*128` CHW → `out` = `(5+C)*144`, layout `[(oc*9+y)*16+x]` |
 | `train_step` | `(imgs: *const f64, objs: *const f64, cls: *const i32, box: *const f64, batch_n: usize, lr: f64) -> f64` | one Adam step; returns batch loss before the update |
 | `eval_loss` | `(imgs: *const f64, objs: *const f64, cls: *const i32, box: *const f64, batch_n: usize) -> f64` | batch loss, no update |
+| `grad_accum` | `(imgs, objs, cls, box, batch_n, denom_obj: f64, p_f: f64) -> f64` | loss + gradients for a whole/partial batch with explicit denominators; no update |
+| `get_grads` | `(ptr: *mut f64)` | copies the canonical gradient vector out |
+| `apply_grads` | `(grads: *const f64, lr: f64)` | one Adam update from canonical f64 gradients (increments `t`) |
 
 Batch buffer layout: `imgs = batch_n * 3*72*128` f64, `objs = batch_n * 144`
 f64, `cls = batch_n * 144` i32 (−1 = no object), `box = batch_n * 576` f64.

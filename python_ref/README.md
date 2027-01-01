@@ -50,18 +50,19 @@ node python_ref/run_wasm_parity.mjs resize <resize_fixture.json> [out.json]
 
 `parity_check.py` asserts:
 
-* training parity: `max |Δloss| <= 1e-6` and `max |Δweights| <= 1e-6`
-  (contract tolerance; observed values are at machine-epsilon level)
+* training parity: `max |Δloss| <= 1e-4` and `max |Δweights| <= 1e-4` (the
+  kernel is f32/`simd128` internally; the numpy reference is f64, so drift is
+  float32 rounding, ~1e-7 on losses and ~2e-6 on weights after 6 steps)
 * resize parity: `max |Δ| <= 1e-12` (bit-exact in practice)
 
-Observed with `web/public/dect_wasm.wasm` (built 2026-12-31):
+Observed with `web/public/dect_wasm.wasm` (built 2027-01-01, f32 NHWC SIMD):
 
 ```
 train: 6 reference steps (epochs=3, batch=2, lr=0.001)
-  max |ΔLoss|    = 2.664535e-15
-  max |ΔWeights| = 5.273559e-16
+  max |ΔLoss|    = 1.505713e-07
+  max |ΔWeights| = 1.556819e-06
 TRAIN PARITY: PASS
-resize: sample-03.jpg 960x640 -> 128x72 CHW
+resize: sample-03.webp 960x640 -> 128x72 CHW
   max |ΔResize| = 0.000000e+00
 RESIZE PARITY: PASS
 PASS

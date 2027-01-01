@@ -115,3 +115,41 @@ export function resizeBilinear(rgb: Uint8Array, w: number, h: number): Float64Ar
   }
   return out;
 }
+
+export interface RgbImage {
+  data: Uint8Array;
+  w: number;
+  h: number;
+}
+
+interface CachedRgb extends RgbImage {
+  src: string;
+}
+
+const rgbCache = new WeakMap<HTMLImageElement, CachedRgb>();
+const chwCache = new WeakMap<HTMLImageElement, { rgb: RgbImage; chw: Float64Array }>();
+
+function imageKey(img: HTMLImageElement): string {
+  return img.currentSrc || img.src || '';
+}
+
+/** `imageToRgb` memoised per image element (invalidated if the source changes). */
+export function cachedImageToRgb(img: HTMLImageElement): RgbImage {
+  const src = imageKey(img);
+  const hit = rgbCache.get(img);
+  if (hit && hit.src === src) return hit;
+  const fresh = imageToRgb(img);
+  const entry: CachedRgb = { data: fresh.data, w: fresh.w, h: fresh.h, src };
+  rgbCache.set(img, entry);
+  return entry;
+}
+
+/** `resizeBilinear` of the cached RGB pixels, memoised per image element. */
+export function cachedChw(img: HTMLImageElement): Float64Array {
+  const rgb = cachedImageToRgb(img);
+  const hit = chwCache.get(img);
+  if (hit && hit.rgb === rgb) return hit.chw;
+  const chw = resizeBilinear(rgb.data, rgb.w, rgb.h);
+  chwCache.set(img, { rgb, chw });
+  return chw;
+}

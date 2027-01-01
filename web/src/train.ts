@@ -1,8 +1,10 @@
 import { fileUrl } from './api';
 import { imageToRgb, loadImageFromUrl, resizeBilinear } from './image';
+import { createTrainPool } from './trainPool';
 import { loadWasm } from './wasm';
 
 import type { DatasetImage } from './types';
+import type { TrainPool } from './trainPool';
 
 export interface TrainParams {
   epochs: number;
@@ -224,6 +226,16 @@ export async function trainModel(opts: {
 
   // Separate shuffle RNG: xorshift32 seeded with u32(seed) ^ 0xA5A5A5A5, stream
   // continues across epochs (CONTRACT §1).
+  const stepsPerEpoch = Math.ceil(trainN / batchSize);
+  let pool: TrainPool | null = null;
+  if (stepsPerEpoch * epochs >= 8) {
+    try {
+      pool = await createTrainPool(wasm, nClasses, wasm.weightCount(nClasses));
+    } catch {
+      pool = null;
+    }
+  }
+
   let rngState = ((seed >>> 0) ^ 0xa5a5a5a5) >>> 0;
   if (rngState === 0) rngState = 0x1f123bb5;
   const nextRand = (): number => {
@@ -240,6 +252,7 @@ export async function trainModel(opts: {
   const valIndices: number[] = [];
   for (let i = 0; i < valPrepared.length; i++) valIndices.push(i);
 
+  try {
   for (let epoch = 1; epoch <= epochs; epoch++) {
     cancelCheck();
 
@@ -257,7 +270,9 @@ export async function trainModel(opts: {
       cancelCheck();
       const n = Math.min(batchSize, trainN - start);
       const batch = concatBatch(trainPrepared, order.slice(start, start + n));
-      const batchLoss = wasm.trainStep(batch.imgs, batch.objs, batch.cls, batch.box, n, lr);
+      const batchLoss = pool
+        ? await pool.trainStep(batch, n, lr)
+        : wasm.trainStep(batch.imgs, batch.objs, batch.cls, batch.box, n, lr);
       if (!Number.isFinite(batchLoss)) {
         throw new Error(`trainModel: non-finite training loss at epoch ${epoch}`);
       }
@@ -292,6 +307,9 @@ export async function trainModel(opts: {
 
     // Yield between epochs so the UI can paint progress/chart updates.
     await yieldToUi();
+  }
+  } finally {
+    pool?.dispose();
   }
 
   return {
