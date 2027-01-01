@@ -1530,6 +1530,72 @@ input[type='range']::-moz-range-thumb {
   flex: 1;
 }
 
+/* ------------------------------------------------------------ model export */
+
+.export-card {
+  margin-top: 14px;
+  padding: 14px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+}
+
+.export-card h3 {
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.export-card .section-copy {
+  margin-top: 6px;
+}
+
+.export-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.export-format-field {
+  flex: 1 1 240px;
+}
+
+.export-controls .secondary {
+  flex: 0 0 auto;
+}
+
+.export-card .note {
+  margin-top: 10px;
+}
+
+.export-card .status-text {
+  display: block;
+  margin-top: 8px;
+}
+
+.run-export {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--paper-3);
+}
+
+.run-export .field {
+  flex: 1 1 180px;
+}
+
+.run-export .status-text {
+  flex-basis: 100%;
+}
+
+@media (max-width: 560px) {
+  .export-controls .secondary {
+    flex: 1 1 100%;
+  }
+}
+
 /* ------------------------------------------------------------ compare */
 
 .head-actions {

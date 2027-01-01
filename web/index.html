@@ -528,7 +528,7 @@
                   <span class="model-option-name">dect-nano</span>
                   <span class="model-option-desc">
                     Tiny detector trained from scratch in WASM. Fast, fully offline, and exportable as
-                    custom.onnx.
+                    ONNX, safetensors or JSON weights.
                   </span>
                 </span>
               </label>
@@ -545,8 +545,9 @@
               </label>
             </fieldset>
             <p class="note" id="train-model-note">
-              dect-nano trains a 6,296-weight grid detector with the Rust/WASM kernel; weights are
-              saved as model.json after training.
+              dect-nano trains a 6,296-weight grid detector with the Rust/WASM kernel; the SSDLite
+              head trains a small classifier over SSDLite's boxes. Either model can be exported
+              from the Train tab once trained.
             </p>
 
             <div class="config-fields train-fields">
@@ -697,6 +698,29 @@
 
             <p class="train-error" id="train-error" role="alert" hidden></p>
 
+            <section class="export-card" id="train-export-card" aria-labelledby="train-export-title" hidden>
+              <h3 id="train-export-title">Export model</h3>
+              <p class="section-copy">
+                Download the custom model loaded on Detect. Files are built in your browser; nothing
+                is uploaded.
+              </p>
+              <div class="export-controls">
+                <label class="field export-format-field">
+                  <span class="field-label">Format</span>
+                  <select id="train-export-format">
+                    <option value="bundle">ZIP bundle: ONNX + safetensors + JSON + README</option>
+                    <option value="onnx">ONNX (.onnx)</option>
+                    <option value="safetensors">Safetensors (.safetensors)</option>
+                    <option value="json">JSON weights (.json)</option>
+                    <option value="readme">README (.md)</option>
+                  </select>
+                </label>
+                <button id="train-export-btn" class="secondary" type="button">Export model</button>
+              </div>
+              <p class="note" id="train-export-note"></p>
+              <span class="status-text" id="train-export-status" role="status" aria-live="polite"></span>
+            </section>
+
             <div class="success-card" id="train-success" hidden>
               <p id="train-success-text" role="status" aria-live="polite"></p>
               <div class="action-row">
@@ -704,8 +728,8 @@
                 <button id="train-compare" class="secondary" type="button">
                   Compare on a new image
                 </button>
-                <button id="train-download-onnx" class="secondary" type="button">
-                  Download custom.onnx
+                <button id="train-download-bundle" class="secondary" type="button">
+                  Download export bundle
                 </button>
               </div>
               <p class="note">
