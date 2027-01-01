@@ -15,6 +15,7 @@ export interface EditorHandle {
   destroy(): void;
   setActiveClass(cls: number): void;
   deleteSelected(): void;
+  selectBox(index: number): void;
 }
 
 type HandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -402,6 +403,49 @@ export function openEditor(
     emitStatus();
   }
 
+  function createBoxAtCenter(): void {
+    const w = Math.max(MIN_BOX_PX * 4, Math.round(imgW * 0.22));
+    const h = Math.max(MIN_BOX_PX * 4, Math.round(imgH * 0.22));
+    const x1 = Math.round((imgW - w) / 2);
+    const y1 = Math.round((imgH - h) / 2);
+    const nb: Box = { cls: clampClass(activeClass), x1, y1, x2: x1 + w, y2: y1 + h };
+    boxes.push(nb);
+    selected = boxes.length - 1;
+    emitSelection();
+    commit();
+    render();
+  }
+
+  function nudgeSelected(dx: number, dy: number, resize: boolean): void {
+    const b = selectedBox();
+    if (!b) return;
+    const next = cloneBox(b);
+    if (resize) {
+      next.x2 = clamp(next.x2 + dx, next.x1 + MIN_BOX_PX, imgW);
+      next.y2 = clamp(next.y2 + dy, next.y1 + MIN_BOX_PX, imgH);
+    } else {
+      const w = next.x2 - next.x1;
+      const h = next.y2 - next.y1;
+      const nx1 = clamp(next.x1 + dx, 0, Math.max(0, imgW - w));
+      const ny1 = clamp(next.y1 + dy, 0, Math.max(0, imgH - h));
+      next.x1 = nx1;
+      next.y1 = ny1;
+      next.x2 = nx1 + w;
+      next.y2 = ny1 + h;
+    }
+    boxes[selected] = roundBox(next);
+    emitSelection();
+    commit();
+    render();
+  }
+
+  function cycleSelection(dir: number): void {
+    if (boxes.length === 0) return;
+    const next = selected < 0 ? (dir > 0 ? 0 : boxes.length - 1) : (selected + dir + boxes.length) % boxes.length;
+    setSelected(next);
+    render();
+  }
+
   function deleteSelected(): void {
     if (selected < 0 || selected >= boxes.length) return;
     drag = null;
@@ -601,6 +645,33 @@ export function openEditor(
         deleteSelected();
         ev.preventDefault();
       }
+      return;
+    }
+
+    if (ev.key === 'n' || ev.key === 'N') {
+      createBoxAtCenter();
+      ev.preventDefault();
+      return;
+    }
+
+    if (ev.key === '[' || ev.key === ']') {
+      cycleSelection(ev.key === ']' ? 1 : -1);
+      ev.preventDefault();
+      return;
+    }
+
+    if (
+      ev.key === 'ArrowLeft' ||
+      ev.key === 'ArrowRight' ||
+      ev.key === 'ArrowUp' ||
+      ev.key === 'ArrowDown'
+    ) {
+      if (selected < 0) return;
+      const step = ev.shiftKey ? 10 : 2;
+      const dx = ev.key === 'ArrowLeft' ? -step : ev.key === 'ArrowRight' ? step : 0;
+      const dy = ev.key === 'ArrowUp' ? -step : ev.key === 'ArrowDown' ? step : 0;
+      nudgeSelected(dx, dy, ev.altKey);
+      ev.preventDefault();
     }
   }
 
@@ -664,6 +735,11 @@ export function openEditor(
   emitStatus();
   render();
 
+  function selectBox(index: number): void {
+    setSelected(index);
+    render();
+  }
+
   return {
     setClasses,
     setBoxes,
@@ -671,5 +747,6 @@ export function openEditor(
     destroy,
     setActiveClass,
     deleteSelected,
+    selectBox,
   };
 }

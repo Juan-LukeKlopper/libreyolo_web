@@ -133,14 +133,36 @@ headers, cache-control). Add:
   state images → returns entry (w/h from a tiny PNG/JPEG dimension parse in JS — or accept
   `w,h` in the request body).
 - `GET /api/samples` → `{"items":[{"name":"x.jpg","group":"photos","url":"files/samples/photos/x.jpg"}]}`
+  (the `datasets/` folder is reserved for bundled sample datasets and is not listed here).
+- `GET /api/datasets` → bundled sample datasets in `SAMPLES_DIR/datasets/<id>/dataset.json`:
+  `{"items":[{"id":"field-marks","title":"…","description":"…","classes":["cone","ball","crate"],"images":16,"holdout":["holdout-1.png","holdout-2.png"]}]}`.
+- `POST /api/dataset/load-sample` body `{name}` → read `SAMPLES_DIR/datasets/<name>/dataset.json`
+  (`{classes, images:[{name,file,w,h,boxes}], holdout}`), merge its classes into the state
+  (existing names keep their index) and copy any image whose name is not already in the
+  dataset into `STATE_DIR/images/<id>.<ext>` with its ground-truth boxes → saves
+  `dataset.json` → `{"classes","images","added","skipped","holdout":[{"name","url"}]}`.
+- static: `files/datasets/<name>/<file>` → `SAMPLES_DIR/datasets/<name>/<file>` (holdout images).
 - `GET /api/model` → full model.json (with `weights_b64`, standard base64 of LE f64 bytes).
 - `POST /api/model` body = full model.json → validate `Buffer.from(weights_b64,'base64').length == weight_count*8` → write `STATE_DIR/model.json` → `{"ok":true}`.
+  Optional `kind`: `"dect-nano"` (default) with `weight_count = 6032 + 33·(5+C)`, or
+  `"ssdlite-head"` with `weight_count = (C+1)·193` (8×8 RGB patch descriptor + bias per row, one
+  row per class plus background). `run_id` may link a model to a run record.
 - `DELETE /api/model` → delete model.json → `{"ok":true}`.
+- `GET /api/runs` → `{"items":[RunRecord…]}` from `STATE_DIR/runs.json` (empty array when absent).
+- `PUT /api/runs` body `{items:[RunRecord…]}` (≤50, each `{id, kind, created, classes, epochs, lr,
+  batch, seed, loss, val_loss, best_epoch, best_metric, best_value, model}` where `model` passes
+  `validateModel`) → write `STATE_DIR/runs.json` atomically → `{"ok":true}`.
 - static: `files/state/<rel>` → STATE_DIR, `files/samples/<group>/<file>` → SAMPLES_DIR,
   everything else → ROOT (as demo). Unknown `/api/*` → 404 JSON. Errors: `{detail}` JSON.
 - Headers on every response incl. API: COOP `same-origin`, COEP `require-corp`, CORP `same-origin`.
+- `server.js` injects `<meta name="dect-server" content="1"><script>window.__DECT_SERVER__=true;</script>`
+  before `</head>` in the served HTML. A static build (no `server.js`) does not carry the flag;
+  the client then uses its IndexedDB storage backend (`api.ts`) instead of `/api/*`, and reads
+  `samples/photos.json`, `sample-datasets/index.json` and `sample-datasets/<id>/*` from
+  `web/public/`.
 
-`STATE_DIR` layout: `images/`, `dataset.json` (`{classes, images}`), `model.json`.
+`STATE_DIR` layout: `images/`, `dataset.json` (`{classes, images}`), `model.json`, `runs.json`
+(`{items: RunRecord[]}`).
 
 ## 3. TypeScript modules (`web/src/`, Vite build to `web/dist`)
 
@@ -155,8 +177,10 @@ headers, cache-control). Add:
 ```ts
 export interface Box { cls: number; x1: number; y1: number; x2: number; y2: number; }
 export interface DatasetImage { id: string; name: string; file: string; w: number; h: number; boxes: Box[]; }
-export interface ModelSummary { classes: string[]; n_classes: number; epochs: number; seed: number; lr: number; batch: number; weight_count: number; created: string; loss: number[]; val_loss: number[]; }
+export type ModelKind = 'dect-nano' | 'ssdlite-head';
+export interface ModelSummary { kind?: ModelKind; run_id?: string; classes: string[]; n_classes: number; epochs: number; seed: number; lr: number; batch: number; weight_count: number; created: string; loss: number[]; val_loss: number[]; }
 export interface ModelFile extends ModelSummary { weights_b64: string; }
+export interface RunRecord { id: string; kind: ModelKind; created: string; classes: string[]; epochs: number; lr: number; batch: number; seed: number; loss: number[]; val_loss: number[]; best_epoch: number; best_metric: 'val_loss' | 'loss'; best_value: number; model: ModelFile; }
 export interface AppState { classes: string[]; images: DatasetImage[]; model: ModelSummary | null; }
 export interface Detection { cls: number; conf: number; x1: number; y1: number; x2: number; y2: number; }
 export interface BaseDetection { score: number; classId: number; label: string; box: [number, number, number, number]; } // ymin,xmin,ymax,xmax normalized
@@ -176,6 +200,8 @@ export function getSamples(): Promise<{ items: { name: string; group: string; ur
 export function getModel(): Promise<ModelFile>;
 export function saveModel(m: ModelFile): Promise<void>;
 export function deleteModel(): Promise<void>;
+export function getRuns(): Promise<RunRecord[]>;      // GET api/runs | IndexedDB kv.runs
+export function putRuns(runs: RunRecord[]): Promise<void>; // PUT api/runs | IndexedDB kv.runs
 ```
 
 `image.ts`
@@ -260,3 +286,30 @@ export interface EditorOptions { classes: string[]; onSave: (boxes: Box[]) => vo
 export function openEditor(canvas: HTMLCanvasElement, img: HTMLImageElement, initial: Box[], opts: EditorOptions): { setClasses(c: string[]): void; setBoxes(b: Box[]): void; getBoxes(): Box[]; destroy(): void; };
 ```
 (UI agent may shape its own internal API beyond this.)
+
+## 4. Additions in round 8
+
+`head.ts` — SSDLite head math (mirrored by `server.js` `headWeightCount`):
+```ts
+export const HEAD_FEAT = 192;            // 8×8 RGB patch, 0..1
+export function headWeightCount(nClasses: number): number; // (nClasses + 1) * 193
+export function boxFeatures(rgb, x1, y1, x2, y2): Float32Array;
+export function headProbs(weights, nOut, feat, probs): void;   // softmax, last row = background
+export function trainHead({samples, nClasses, params, onProgress, shouldCancel}): Promise<{weights, loss, valLoss}>;
+export function dedupeProposals(props, iouThreshold?, max?): Proposal[];
+export function nmsPerClass(dets, iouThreshold?): Detection[];
+export function classifyProposals(rgb, proposals, weights, nClasses, conf): Detection[];
+```
+
+`import.ts` — annotation import parsers (pure, unit-tested):
+```ts
+export function parseDectJson(raw: unknown): ParsedImport;      // dataset.json shape
+export function parseCocoJson(raw: unknown): ParsedImport;      // categories/images/annotations
+export function parseYoloLabels(labels, classes, dims): ParsedImport; // normalized cx cy w h
+export function classNamesFromText(text: string): string[];
+```
+
+Run history client state (`main.ts`): runs are stored newest-first, capped at `MAX_RUNS = 12`;
+a model without `run_id` is registered as a run on boot so older `model.json` files appear in the
+history. The chart selects points via `chartSel` / hover and redraws from `buildChartSeries()`,
+which places the live/current run first and previous runs (grey dashed) after it.

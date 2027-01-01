@@ -2,155 +2,96 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#14110d" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffe24b" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>dect · in-browser object detection</title>
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23ff5c33'/%3E%3Ctext x='16' y='22' font-size='15' font-family='sans-serif' font-weight='700' text-anchor='middle' fill='%231b0f09'%3Ed%3C/text%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffe24b'/%3E%3Crect x='4' y='4' width='24' height='24' fill='none' stroke='%2314140f' stroke-width='3'/%3E%3Cpath d='M10 9h5.5c4 0 6.5 2.4 6.5 7s-2.5 7-6.5 7H10zm3.5 3v8h2c2 0 3.2-1.3 3.2-4s-1.2-4-3.2-4z' fill='%2314140f'/%3E%3C/svg%3E"
     />
   </head>
   <body>
+    <a class="skip-link" href="#app-main">Skip to main content</a>
     <div id="banner" class="banner" role="alert" aria-live="assertive" hidden></div>
 
-    <header class="topbar">
-      <div class="brand-lockup">
-        <h1 class="brand-mark">dect</h1>
-        <span class="brand-sub">object detection in the browser</span>
-      </div>
-
-      <nav class="tabs" role="tablist" aria-label="Workspace views">
-        <button
-          class="tab active"
-          id="tab-detect"
-          data-tab="detect"
-          role="tab"
-          aria-selected="true"
-          aria-controls="view-detect"
-          type="button"
-        >
-          Detect
-        </button>
-        <button
-          class="tab"
-          id="tab-dataset"
-          data-tab="dataset"
-          role="tab"
-          aria-selected="false"
-          aria-controls="view-dataset"
-          type="button"
-        >
-          Dataset
-        </button>
-        <button
-          class="tab"
-          id="tab-train"
-          data-tab="train"
-          role="tab"
-          aria-selected="false"
-          aria-controls="view-train"
-          type="button"
-        >
-          Train
-        </button>
-      </nav>
-
-      <div class="runtime-status" aria-label="Runtime capabilities and model status">
-        <span class="badge" id="coi-badge" aria-label="Cross-origin isolation status">COI: …</span>
-        <span class="badge" id="simd-badge" aria-label="WASM SIMD support">SIMD: …</span>
-        <span class="badge" id="model-badge" aria-label="Custom model status">loading state…</span>
-      </div>
-    </header>
-
-    <main class="app-main">
-      <!-- ================================================================ -->
-      <!-- DETECT                                                           -->
-      <!-- ================================================================ -->
-      <section
-        id="view-detect"
-        class="tab-view"
-        role="tabpanel"
-        aria-labelledby="tab-detect"
-        tabindex="-1"
-      >
-        <div class="control-bar">
-          <label class="field field-mode">
-            Detector
-            <select id="detect-mode">
-              <option value="base-yolo" selected>LibreYOLO26 · COCO (base)</option>
-              <option value="base-ssdlite">SSDLite · COCO (base)</option>
-              <option value="custom">Custom model · dect-nano</option>
-            </select>
-          </label>
-          <label class="field field-slider">
-            Confidence
-            <span class="slider-row">
-              <input type="range" id="detect-conf" min="0.05" max="0.95" step="0.05" value="0.25" />
-              <span class="conf-readout" id="detect-conf-value">0.25</span>
-            </span>
-          </label>
-          <button id="detect-run" class="primary" type="button" disabled>Run</button>
-          <span class="status-text" id="detect-status" role="status" aria-live="polite"></span>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand-lockup">
+          <h1 class="brand-mark">dect</h1>
+          <span class="brand-sub">object detection in the browser</span>
         </div>
 
-        <p class="notice" id="detect-no-model" hidden>
-          Base detectors work out of the box. Use <strong>Dataset</strong> and
-          <strong>Train</strong> when you want a model of your own.
-        </p>
+        <nav class="tabs" role="tablist" aria-label="Workspace views">
+          <button
+            class="tab active"
+            id="tab-detect"
+            data-tab="detect"
+            role="tab"
+            aria-selected="true"
+            aria-controls="view-detect"
+            type="button"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="3" width="16" height="18" />
+              <circle cx="12" cy="12" r="3.2" />
+            </svg>
+            <span>Detect</span>
+          </button>
+          <button
+            class="tab"
+            id="tab-dataset"
+            data-tab="dataset"
+            role="tab"
+            aria-selected="false"
+            aria-controls="view-dataset"
+            type="button"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="7.5" height="7.5" />
+              <rect x="13.5" y="4" width="7.5" height="7.5" />
+              <rect x="3" y="13.5" width="7.5" height="7.5" />
+              <rect x="13.5" y="13.5" width="7.5" height="7.5" />
+            </svg>
+            <span>Dataset</span>
+          </button>
+          <button
+            class="tab"
+            id="tab-train"
+            data-tab="train"
+            role="tab"
+            aria-selected="false"
+            aria-controls="view-train"
+            type="button"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 20V11M10 20V4M16 20v-8M22 20H2" />
+            </svg>
+            <span>Train</span>
+          </button>
+        </nav>
 
-        <div class="detect-layout">
-          <aside class="column detect-input-panel">
-            <div class="col-head">
-              <h2>Image</h2>
-            </div>
+        <div class="runtime-status" aria-label="Runtime capabilities and model status">
+          <span class="badge" id="coi-badge" aria-label="Cross-origin isolation status">COI: …</span>
+          <span class="badge" id="simd-badge" aria-label="WASM SIMD support">SIMD: …</span>
+          <span class="badge" id="model-badge" aria-label="Custom model status">loading state…</span>
+        </div>
+      </header>
 
-            <div
-              id="detect-dropzone"
-              class="dropzone"
-              role="button"
-              tabindex="0"
-              aria-label="Drop an image here or click to choose a file"
-            >
-              <span class="dropzone-title">Drop an image</span>
-              <span class="dropzone-sub">or click to browse</span>
-            </div>
-
-            <div class="input-tools">
-              <input
-                type="file"
-                id="detect-file"
-                class="file-input"
-                accept="image/*"
-                aria-label="Upload an image"
-              />
-            </div>
-
-            <div class="input-section">
-              <p class="input-label">Dataset images</p>
-              <div id="detect-dataset-thumbs" class="thumb-grid detect-thumbs"></div>
-              <p class="muted small" id="detect-dataset-empty">No dataset images yet.</p>
-            </div>
-
-            <div class="input-section">
-              <label class="field sample-field">
-                Sample
-                <select id="detect-sample-select">
-                  <option value="">loading samples…</option>
-                </select>
-              </label>
-            </div>
-          </aside>
-
-          <section class="column detect-preview-panel">
-            <div class="col-head">
-              <div>
-                <h2>Preview</h2>
-                <p class="section-copy" id="detect-preview-copy">No image loaded.</p>
-              </div>
-              <button id="detect-edit" class="secondary" type="button" disabled>
-                Edit annotations
-              </button>
-            </div>
+      <main class="app-main" id="app-main" tabindex="-1">
+        <!-- ================================================================ -->
+        <!-- DETECT                                                           -->
+        <!-- ================================================================ -->
+        <section
+          id="view-detect"
+          class="tab-view"
+          role="tabpanel"
+          aria-labelledby="tab-detect"
+          tabindex="-1"
+        >
+          <h2 class="sr-only">Detect</h2>
+          <section class="stage-col">
             <div class="canvas-frame" id="detect-canvas-frame">
               <canvas
                 id="detect-canvas"
@@ -158,22 +99,143 @@
                 width="640"
                 height="360"
                 role="img"
-                aria-label="Detection preview"
+                aria-label="Detection preview, no photo loaded"
+                aria-describedby="detect-latency detect-results-empty"
               ></canvas>
               <div class="canvas-empty" id="detect-empty">
-                Drop an image, pick a dataset image, or choose a sample.
+                <span class="empty-cap">No photo yet</span>
+                <span class="empty-title">Pick a photo and mark what is in it</span>
+                <button id="detect-empty-sample" class="secondary small-btn" type="button">
+                  Load sample dataset
+                </button>
+              </div>
+            </div>
+
+            <div class="readout-strip">
+              <p class="readout-main" id="detect-latency" role="status" aria-live="polite">
+                No run yet.
+              </p>
+              <span class="status-text" id="detect-status" role="status" aria-live="polite"></span>
+            </div>
+
+            <div class="metaline">
+              <p class="section-copy" id="detect-preview-copy">No image loaded.</p>
+              <button id="detect-edit" class="secondary small-btn" type="button" disabled>
+                Edit boxes
+              </button>
+            </div>
+          </section>
+
+          <section class="control-col">
+            <div class="control-bar">
+              <div class="control-row">
+                <label class="field field-mode">
+                  <span class="field-label">Detector</span>
+                  <select id="detect-mode">
+                    <option value="base-yolo" selected>LibreYOLO26 · COCO</option>
+                    <option value="base-ssdlite">SSDLite · COCO</option>
+                    <option value="custom">Custom model · dect-nano</option>
+                  </select>
+                </label>
+                <label class="field field-slider">
+                  <span class="field-label">Confidence</span>
+                  <span class="slider-row">
+                    <input
+                      type="range"
+                      id="detect-conf"
+                      min="0.05"
+                      max="0.95"
+                      step="0.05"
+                      value="0.25"
+                    />
+                    <span class="conf-readout" id="detect-conf-value">0.25</span>
+                  </span>
+                </label>
+              </div>
+
+              <p class="notice" id="detect-no-model" hidden>
+                Base detectors work out of the box. Use <strong>Dataset</strong> and
+                <strong>Train</strong> when you want a model of your own.
+              </p>
+
+              <div class="dock-row">
+                <button
+                  id="detect-pick"
+                  class="secondary pick-btn"
+                  type="button"
+                  aria-expanded="false"
+                  aria-controls="detect-source"
+                >
+                  Pick a photo
+                </button>
+                <button id="detect-run" class="primary" type="button" disabled>Run</button>
               </div>
             </div>
           </section>
 
-          <aside class="column detect-results-panel">
-            <div class="col-head">
-              <h2>Detections</h2>
-              <button id="detect-benchmark" class="secondary" type="button" disabled>
-                Benchmark ×10
+          <section
+            class="source-col source-panel"
+            id="detect-source"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="detect-source-title"
+          >
+            <div class="source-head">
+              <h2 id="detect-source-title">Photo</h2>
+              <button id="detect-source-close" class="secondary small-btn" type="button">
+                Done
               </button>
             </div>
-            <p class="section-copy" id="detect-latency">No run yet.</p>
+
+            <div
+              id="detect-dropzone"
+              class="dropzone"
+              role="button"
+              tabindex="0"
+              aria-label="Choose a photo: camera roll, files, or drop one here"
+            >
+              <span class="dropzone-title">Choose a photo</span>
+              <span class="dropzone-sub">Camera roll, files, or drop one here</span>
+            </div>
+
+            <input
+              type="file"
+              id="detect-file"
+              class="file-input"
+              accept="image/*"
+              aria-label="Upload an image"
+            />
+
+            <div class="input-section">
+              <p class="input-label">Samples</p>
+              <div id="detect-samples-grid" class="thumb-grid detect-thumbs"></div>
+              <label class="sample-fallback">
+                <span class="muted small" id="detect-samples-empty">Pick a sample</span>
+                <select id="detect-sample-select" aria-label="Sample image">
+                  <option value="">loading samples…</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="input-section">
+              <p class="input-label">Dataset images</p>
+              <div id="detect-dataset-thumbs" class="thumb-grid detect-thumbs"></div>
+              <p class="muted small" id="detect-dataset-empty">No dataset images yet.</p>
+            </div>
+          </section>
+
+          <section class="results-col results-panel">
+            <div class="col-head">
+              <h2>Detections</h2>
+              <div class="head-actions">
+                <button id="detect-benchmark" class="secondary small-btn" type="button" disabled>
+                  Benchmark ×10
+                </button>
+                <button id="detect-compare" class="secondary small-btn" type="button" disabled>
+                  Base vs custom
+                </button>
+              </div>
+            </div>
             <span
               class="status-text"
               id="detect-bench-result"
@@ -181,7 +243,10 @@
               aria-live="polite"
             ></span>
             <div class="results-wrap">
-              <table class="results-table" aria-label="Detections">
+              <table class="results-table" id="detect-results-table" aria-label="Detections">
+                <caption class="sr-only">
+                  Detected objects: class, confidence and box coordinates
+                </caption>
                 <thead>
                   <tr>
                     <th>Class</th>
@@ -193,291 +258,468 @@
               </table>
               <p class="muted small" id="detect-results-empty">No detections to show yet.</p>
             </div>
-          </aside>
-        </div>
-      </section>
 
-      <!-- ================================================================ -->
-      <!-- DATASET                                                          -->
-      <!-- ================================================================ -->
-      <section
-        id="view-dataset"
-        class="tab-view"
-        role="tabpanel"
-        aria-labelledby="tab-dataset"
-        tabindex="-1"
-        hidden
-      >
-        <div class="block">
-          <div class="col-head">
-            <div>
-              <h2>Classes</h2>
-              <p class="section-copy">
-                Order defines the class indexes used by boxes and training (1 to 64 classes).
-              </p>
+            <section class="compare" id="detect-compare-panel" hidden aria-label="Base vs custom comparison">
+              <div class="compare-grid">
+                <figure class="compare-cell">
+                  <canvas id="compare-base" width="640" height="400" role="img" aria-label="Base model output"></canvas>
+                  <figcaption id="compare-base-cap">Base model</figcaption>
+                </figure>
+                <figure class="compare-cell">
+                  <canvas id="compare-custom" width="640" height="400" role="img" aria-label="Custom model output"></canvas>
+                  <figcaption id="compare-custom-cap">Custom model</figcaption>
+                </figure>
+              </div>
+              <p class="muted small" id="compare-note" role="status" aria-live="polite"></p>
+            </section>
+          </section>
+        </section>
+
+        <!-- ================================================================ -->
+        <!-- DATASET                                                          -->
+        <!-- ================================================================ -->
+        <section
+          id="view-dataset"
+          class="tab-view"
+          role="tabpanel"
+          aria-labelledby="tab-dataset"
+          tabindex="-1"
+          hidden
+        >
+          <div class="block" id="dataset-images-panel">
+            <div class="col-head">
+              <div>
+                <h2>Dataset images</h2>
+                <p class="section-copy" id="dataset-summary">0 images · 0 boxes</p>
+              </div>
             </div>
-            <span class="status-text" id="dataset-save-status" data-state="ok">saved</span>
-          </div>
 
-          <div id="class-chips" class="chip-list"></div>
-          <p class="muted small" id="class-empty">
-            No classes yet. Add one below, or just draw a box in the editor: the first box creates a
-            class named object.
-          </p>
-
-          <div class="add-row">
-            <input
-              type="text"
-              id="class-add-input"
-              placeholder="class name"
-              maxlength="40"
-              aria-label="New class name"
-            />
-            <button id="class-add-btn" class="secondary" type="button">Add class</button>
-          </div>
-        </div>
-
-        <div class="block" id="dataset-images-panel">
-          <div class="col-head">
-            <div>
-              <h2>Dataset images</h2>
-              <p class="section-copy" id="dataset-summary">0 images · 0 boxes</p>
-            </div>
-            <div class="action-row dataset-actions">
-              <input
-                type="file"
-                id="dataset-add-files"
-                class="file-input"
-                accept="image/*"
-                multiple
-                aria-label="Add images"
-              />
+            <div class="dataset-actions">
+              <button id="dataset-load-sample" class="primary action-btn" type="button">
+                Load sample dataset
+              </button>
+              <label class="action-btn" for="dataset-add-files">
+                Add photos
+                <input
+                  type="file"
+                  id="dataset-add-files"
+                  class="file-input"
+                  accept="image/*"
+                  multiple
+                  aria-label="Add images"
+                />
+              </label>
               <button
                 id="dataset-samples-toggle"
-                class="secondary"
+                class="secondary action-btn"
                 type="button"
                 aria-expanded="false"
                 aria-controls="dataset-samples-panel"
               >
-                Add samples
+                Samples
               </button>
-              <button id="dataset-export-btn" class="secondary" type="button">
-                Export dataset.json
-              </button>
-            </div>
-          </div>
-
-          <p class="status-text" id="dataset-status" role="status" aria-live="polite"></p>
-
-          <div id="dataset-samples-panel" class="samples-panel" hidden>
-            <div class="samples-panel-head">
-              <span class="input-label">Pick a sample to add</span>
-              <button id="dataset-samples-close" class="secondary small-btn" type="button">
-                Close
+              <button id="dataset-export-btn" class="secondary action-btn" type="button">
+                Export
               </button>
             </div>
-            <div id="dataset-samples-grid" class="thumb-grid samples-grid"></div>
-            <p class="muted small" id="dataset-samples-empty">Loading samples…</p>
-          </div>
 
-          <div id="dataset-grid" class="card-grid"></div>
-          <p class="muted small" id="dataset-grid-empty">
-            No images yet. Add image files or pick samples above.
-          </p>
-        </div>
+            <p class="status-text" id="dataset-status" role="status" aria-live="polite"></p>
 
-        <div class="block editor-panel" id="dataset-editor" hidden>
-          <div class="col-head">
-            <div>
-              <h2 id="editor-title">Edit annotations</h2>
-              <p class="section-copy">
-                Drag on empty space to draw. Click a box to select, drag inside to move, drag
-                handles to resize. Delete removes, Esc cancels.
-              </p>
-            </div>
-            <button id="editor-back" class="secondary" type="button">Back to images</button>
-          </div>
-
-          <div class="editor-toolbar">
-            <label class="field field-editor-class">
-              Class
-              <select id="editor-class-select"></select>
-            </label>
-            <button id="editor-delete-box" class="danger" type="button" disabled>Delete box</button>
-            <span class="muted mono editor-coords" id="editor-coords">no selection</span>
-            <span class="status-text" id="editor-save-status" data-state="ok">saved</span>
-          </div>
-
-          <div class="editor-canvas-frame">
-            <canvas id="editor-canvas" width="960" height="540" tabindex="0"></canvas>
-          </div>
-
-          <p class="note" id="editor-hint">
-            Works with mouse or touch: drag on empty space to draw a box, tap a box to select it,
-            drag it to move, drag the handles to resize. If no class exists yet, the first box
-            creates a class named object. Changes autosave to the dataset.
-          </p>
-        </div>
-      </section>
-
-      <!-- ================================================================ -->
-      <!-- TRAIN                                                            -->
-      <!-- ================================================================ -->
-      <section
-        id="view-train"
-        class="tab-view"
-        role="tabpanel"
-        aria-labelledby="tab-train"
-        tabindex="-1"
-        hidden
-      >
-        <div class="block">
-          <div class="col-head">
-            <div>
-              <h2>Dataset stats</h2>
-              <p class="section-copy">
-                Deterministic split: images sorted by id, every 5th (<code>i % 5 === 0</code>) is
-                validation.
-              </p>
-            </div>
-          </div>
-
-          <div class="stat-row">
-            <div class="stat">
-              <span class="k">Images</span>
-              <span class="v" id="train-stat-images">0</span>
-            </div>
-            <div class="stat">
-              <span class="k">Boxes</span>
-              <span class="v" id="train-stat-boxes">0</span>
-            </div>
-            <div class="stat">
-              <span class="k">Classes</span>
-              <span class="v" id="train-stat-classes">0</span>
-            </div>
-            <div class="stat">
-              <span class="k">Train</span>
-              <span class="v" id="train-stat-train">0</span>
-            </div>
-            <div class="stat">
-              <span class="k">Val</span>
-              <span class="v" id="train-stat-val">0</span>
-            </div>
-          </div>
-
-          <details class="val-details" id="train-val-details">
-            <summary>Validation image ids</summary>
-            <div class="kv" id="train-val-ids"></div>
-          </details>
-        </div>
-
-        <div class="block">
-          <div class="col-head">
-            <div>
-              <h2>Train dect-nano</h2>
-              <p class="section-copy">
-                Tiny custom detector trained in the browser with the Rust/WASM kernel.
-              </p>
-            </div>
-          </div>
-
-          <div class="config-fields train-fields">
-            <label class="field">
-              Epochs
-              <input type="number" id="train-epochs" min="1" max="1000" step="1" value="30" />
-            </label>
-            <label class="field">
-              Learning rate
-              <input
-                type="number"
-                id="train-lr"
-                min="0.000001"
-                max="1"
-                step="0.0001"
-                value="0.001"
-              />
-            </label>
-            <label class="field">
-              Batch size
-              <input type="number" id="train-batch" min="1" max="128" step="1" value="8" />
-            </label>
-            <label class="field">
-              Seed
-              <input type="number" id="train-seed" min="0" max="4294967295" step="1" value="0" />
-            </label>
-          </div>
-
-          <p class="train-param-error" id="train-param-error" hidden></p>
-
-          <div class="action-row train-actions">
-            <button id="train-start" class="primary" type="button" disabled>Train model</button>
-            <button id="train-cancel" class="secondary" type="button" disabled>Cancel</button>
-            <button id="train-delete-model" class="danger" type="button" hidden>
-              Delete model
-            </button>
-            <span class="status-text" id="train-status" role="status" aria-live="polite"></span>
-          </div>
-
-          <p class="note" id="train-hint">
-            Add at least one class and annotate at least one box in Dataset to enable training.
-          </p>
-
-          <div class="train-progress-wrap" id="train-progress-wrap" hidden>
             <div
-              class="progress"
-              id="train-progress"
-              role="progressbar"
-              aria-label="Training progress"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              aria-valuenow="0"
+              id="dataset-import-zone"
+              class="dropzone import-zone"
+              role="button"
+              tabindex="0"
+              aria-describedby="dataset-import-hint"
             >
-              <div class="progress-bar" id="train-progress-bar"></div>
+              <span class="dropzone-title">Import annotated data</span>
+              <span class="dropzone-sub" id="dataset-import-hint">
+                Drop files or tap: YOLO .txt + images, COCO JSON + images, or a dataset.json export
+              </span>
             </div>
-            <div class="progress-meta">
-              <span id="train-progress-text">epoch 0 / 0</span>
-              <span id="train-elapsed" class="mono">0.0 s</span>
+            <input
+              type="file"
+              id="dataset-import-files"
+              class="file-input"
+              accept=".json,.txt,.names,image/*"
+              multiple
+              aria-label="Choose files to import"
+            />
+            <p class="status-text" id="dataset-import-status" role="status" aria-live="polite"></p>
+
+            <div id="dataset-samples-panel" class="samples-panel" hidden>
+              <div class="samples-panel-head">
+                <span class="input-label">Tap a sample to add</span>
+                <button id="dataset-samples-close" class="secondary small-btn" type="button">
+                  Close
+                </button>
+              </div>
+              <div id="dataset-samples-grid" class="thumb-grid samples-grid"></div>
+              <p class="muted small" id="dataset-samples-empty">Loading samples…</p>
+            </div>
+
+            <div id="dataset-grid" class="card-grid"></div>
+            <div class="empty-state" id="dataset-grid-empty">
+              <span class="empty-cap">Empty dataset</span>
+              <span class="empty-title">Add photos to start annotating</span>
+              <span class="empty-sub">
+                Use Add photos for your own shots, Samples for single photos, or Load sample dataset
+                for 16 pre-annotated scenes across 3 classes.
+              </span>
             </div>
           </div>
 
-          <div class="chart-wrap">
-            <canvas
-              id="train-chart"
-              width="720"
-              height="240"
-              aria-label="Training loss chart"
-            ></canvas>
-            <p class="muted small chart-legend">
-              <span class="legend-loss">training loss</span>
-              <span class="legend-val">validation loss</span>
-            </p>
-          </div>
+          <div
+            class="block editor-panel"
+            id="dataset-editor"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="editor-title"
+            hidden
+          >
+            <div class="editor-topbar">
+              <button id="editor-back" class="secondary small-btn" type="button">Back</button>
+              <h2 id="editor-title">Edit annotations</h2>
+              <span class="status-text" id="editor-save-status" data-state="ok">saved</span>
+            </div>
 
-          <div class="train-log" id="train-log" aria-label="Training log"></div>
+            <div class="editor-stage">
+              <canvas
+                id="editor-canvas"
+                width="960"
+                height="540"
+                tabindex="0"
+                role="application"
+                aria-roledescription="annotation canvas"
+                aria-label="Annotation canvas"
+                aria-describedby="editor-hint editor-coords"
+              ></canvas>
+            </div>
 
-          <p class="train-error" id="train-error" hidden></p>
-
-          <div class="success-card" id="train-success" hidden>
-            <p id="train-success-text"></p>
-            <div class="action-row">
-              <button id="train-open-detect" class="primary" type="button">Open Detect</button>
-              <button id="train-download-onnx" class="secondary" type="button">
-                Download custom.onnx
+            <div class="editor-bar">
+              <label class="field field-editor-class">
+                <span class="field-label">Class</span>
+                <select id="editor-class-select"></select>
+              </label>
+              <button id="editor-delete-box" class="danger" type="button" disabled>
+                Delete box
               </button>
             </div>
-            <p class="note">
-              Parity reference: <code>python_ref/parity_check.py</code> trains the same fixture with
-              the numpy reference and runs <code>run_wasm_parity.mjs</code> through
-              <code>dect_wasm.wasm</code>; losses and weights match within 1e-6. This is a small
-              custom detector (dect-nano), not a general-purpose model.
+            <p class="muted mono editor-coords" id="editor-coords" role="status" aria-live="polite">
+              no selection
+            </p>
+            <div class="box-list" id="editor-box-list" role="group" aria-label="Boxes in this image"></div>
+            <p class="note" id="editor-hint">
+              Drag on empty space to draw a box, tap a box to select it, drag inside to move, drag
+              the handles to resize. With a keyboard: N adds a box, bracket keys select, arrow keys
+              move, Alt and arrow keys resize, Delete removes. If no class exists yet, the first
+              box creates a class named object. Changes autosave to the dataset.
             </p>
           </div>
-        </div>
-      </section>
-    </main>
 
-    <!-- onnxruntime-web 1.16.3 (UMD global) + four WASM binaries, vendored in public/vendor/ -->
-    <script src="./vendor/ort.min.js"></script>
+          <div class="block classes-block">
+            <div class="col-head">
+              <div>
+                <h2>Classes</h2>
+                <p class="section-copy">
+                  Order defines the class indexes used by boxes and training (1 to 64 classes).
+                </p>
+              </div>
+              <span class="status-text" id="dataset-save-status" data-state="ok">saved</span>
+            </div>
+
+            <div id="class-chips" class="chip-list"></div>
+            <p class="muted small" id="class-empty">
+              No classes yet. Add one below, or just draw a box in the editor: the first box creates
+              a class named object.
+            </p>
+
+            <div class="add-row">
+              <input
+                type="text"
+                id="class-add-input"
+                placeholder="class name"
+                maxlength="40"
+                aria-label="New class name"
+                autocomplete="off"
+                autocapitalize="none"
+              />
+              <button id="class-add-btn" class="primary" type="button">Add class</button>
+            </div>
+          </div>
+
+          <div class="block handoff-block" id="dataset-next-block">
+            <div class="handoff-copy">
+              <span class="empty-cap">Next step</span>
+              <p class="handoff-title" id="dataset-next-copy">Annotate images to unlock training</p>
+            </div>
+            <button id="dataset-next-train" class="primary handoff-btn" type="button" disabled>
+              Next: Train a model <span aria-hidden="true">→</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- ================================================================ -->
+        <!-- TRAIN                                                            -->
+        <!-- ================================================================ -->
+        <section
+          id="view-train"
+          class="tab-view"
+          role="tabpanel"
+          aria-labelledby="tab-train"
+          tabindex="-1"
+          hidden
+        >
+          <div class="block">
+            <div class="col-head">
+              <div>
+                <h2>Dataset</h2>
+                <p class="section-copy">
+                  Deterministic split: images sorted by id, every 5th (<code>i % 5 === 0</code>) is
+                  validation.
+                </p>
+              </div>
+            </div>
+
+            <div class="stat-row">
+              <div class="stat">
+                <span class="v" id="train-stat-images">0</span>
+                <span class="k">Images</span>
+              </div>
+              <div class="stat">
+                <span class="v" id="train-stat-boxes">0</span>
+                <span class="k">Boxes</span>
+              </div>
+              <div class="stat">
+                <span class="v" id="train-stat-classes">0</span>
+                <span class="k">Classes</span>
+              </div>
+              <div class="stat">
+                <span class="v" id="train-stat-train">0</span>
+                <span class="k">Train</span>
+              </div>
+              <div class="stat">
+                <span class="v" id="train-stat-val">0</span>
+                <span class="k">Val</span>
+              </div>
+            </div>
+
+            <details class="val-details" id="train-val-details">
+              <summary>Validation image ids</summary>
+              <div class="kv" id="train-val-ids"></div>
+            </details>
+          </div>
+
+          <div class="block">
+            <div class="col-head">
+              <div>
+                <h2>Train a model</h2>
+                <p class="section-copy">
+                  Pick what to train, then set the hyperparameters.
+                </p>
+              </div>
+            </div>
+
+            <fieldset class="model-picker">
+              <legend class="field-label">Model to train</legend>
+              <label class="model-option">
+                <input type="radio" name="train-model" id="train-model-dect" value="dect-nano" checked />
+                <span class="model-option-body">
+                  <span class="model-option-name">dect-nano</span>
+                  <span class="model-option-desc">
+                    Tiny detector trained from scratch in WASM. Fast, fully offline, and exportable as
+                    custom.onnx.
+                  </span>
+                </span>
+              </label>
+              <label class="model-option">
+                <input type="radio" name="train-model" id="train-model-ssdlite" value="ssdlite-head" />
+                <span class="model-option-body">
+                  <span class="model-option-name">SSDLite + trained head</span>
+                  <span class="model-option-desc">
+                    Keeps SSDLite's frozen COCO backbone and its boxes, and trains a small classifier
+                    on your annotated boxes. On Detect it labels the regions SSDLite proposes, so it
+                    can only find what SSDLite proposes.
+                  </span>
+                </span>
+              </label>
+            </fieldset>
+            <p class="note" id="train-model-note">
+              dect-nano trains a 6,296-weight grid detector with the Rust/WASM kernel; weights are
+              saved as model.json after training.
+            </p>
+
+            <div class="config-fields train-fields">
+              <label class="field">
+                <span class="field-label">Epochs</span>
+                <input type="number" id="train-epochs" min="1" max="1000" step="1" value="30" />
+              </label>
+              <label class="field">
+                <span class="field-label">Learning rate</span>
+                <input
+                  type="number"
+                  id="train-lr"
+                  min="0.000001"
+                  max="1"
+                  step="0.0001"
+                  value="0.001"
+                />
+              </label>
+              <label class="field">
+                <span class="field-label">Batch size</span>
+                <input type="number" id="train-batch" min="1" max="128" step="1" value="8" />
+              </label>
+              <label class="field">
+                <span class="field-label">Seed</span>
+                <input type="number" id="train-seed" min="0" max="4294967295" step="1" value="0" />
+              </label>
+            </div>
+
+            <p class="train-param-error" id="train-param-error" role="alert" hidden></p>
+
+            <div class="train-actions">
+              <button id="train-start" class="primary" type="button" disabled>Train model</button>
+              <button id="train-cancel" class="secondary" type="button" disabled>Cancel</button>
+              <button id="train-delete-model" class="danger" type="button" hidden>
+                Delete model
+              </button>
+            </div>
+            <span class="status-text" id="train-status" role="status" aria-live="polite"></span>
+
+            <p class="note" id="train-hint">
+              Add at least one class and annotate at least one box in Dataset to enable training.
+            </p>
+            <button id="train-load-sample" class="secondary small-btn train-sample-btn" type="button">
+              Load sample dataset
+            </button>
+
+            <div class="train-progress-wrap" id="train-progress-wrap" hidden>
+              <div
+                class="progress"
+                id="train-progress"
+                role="progressbar"
+                aria-label="Training progress"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+              >
+                <div class="progress-bar" id="train-progress-bar"></div>
+              </div>
+              <div class="progress-meta">
+                <span id="train-progress-text">epoch 0 / 0</span>
+                <span id="train-elapsed" class="mono">0.0 s</span>
+              </div>
+            </div>
+
+            <div class="chart-wrap">
+              <div class="chart-toolbar">
+                <label class="chart-toggle">
+                  <input type="checkbox" id="chart-show-history" checked />
+                  <span>Keep previous runs on the chart</span>
+                </label>
+                <span class="muted small">Tap, hover or arrow-key the chart to inspect points</span>
+              </div>
+              <canvas
+                id="train-chart"
+                width="720"
+                height="240"
+                tabindex="0"
+                role="img"
+                aria-label="Training loss chart: current run loss, validation loss, best point and previous runs. Use the left and right arrow keys to move between epochs and up and down to change runs."
+                aria-describedby="chart-readout"
+              ></canvas>
+              <p class="muted small chart-legend">
+                <span class="legend-current">current run loss</span>
+                <span class="legend-val">current val loss</span>
+                <span class="legend-best">best point</span>
+                <span class="legend-past">previous runs</span>
+              </p>
+              <p class="chart-readout mono" id="chart-readout" role="status" aria-live="polite">
+                No run selected.
+              </p>
+            </div>
+
+            <section class="run-panel" id="run-panel" aria-labelledby="run-panel-title">
+              <div class="col-head">
+                <div>
+                  <h3 id="run-panel-title">Run history</h3>
+                  <p class="section-copy">
+                    Saved with hyperparameters and losses so you can compare runs and reload a model.
+                  </p>
+                </div>
+                <span class="muted small" id="run-count">0 runs</span>
+              </div>
+              <p class="muted small" id="run-empty">
+                No runs yet. Train a model and it will be listed here.
+              </p>
+              <ul id="run-list" class="run-list" aria-label="Training runs"></ul>
+              <div id="run-detail" class="run-detail" hidden></div>
+              <details class="run-table-details" id="run-table-details">
+                <summary>Run data tables</summary>
+                <div class="table-wrap" tabindex="0" role="group" aria-label="Run summary table, scrollable">
+                  <table id="run-summary-table" aria-label="Run summary">
+                    <caption class="sr-only">
+                      Runs with model kind, hyperparameters, best epoch and best loss
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th>Run</th>
+                        <th>Model</th>
+                        <th class="num">Epochs</th>
+                        <th class="num">LR</th>
+                        <th class="num">Batch</th>
+                        <th class="num">Seed</th>
+                        <th class="num">Best epoch</th>
+                        <th class="num">Best loss</th>
+                      </tr>
+                    </thead>
+                    <tbody id="run-summary-body"></tbody>
+                  </table>
+                </div>
+                <div class="table-wrap" tabindex="0" role="group" aria-label="Per-epoch loss table, scrollable">
+                  <table id="run-points-table" aria-label="Selected run per-epoch losses">
+                    <caption class="sr-only">Per-epoch losses for the selected run</caption>
+                    <thead>
+                      <tr>
+                        <th>Run</th>
+                        <th class="num">Epoch</th>
+                        <th class="num">Train loss</th>
+                        <th class="num">Val loss</th>
+                      </tr>
+                    </thead>
+                    <tbody id="run-points-body"></tbody>
+                  </table>
+                </div>
+              </details>
+            </section>
+
+            <div class="train-log" id="train-log" aria-label="Training log"></div>
+
+            <p class="train-error" id="train-error" role="alert" hidden></p>
+
+            <div class="success-card" id="train-success" hidden>
+              <p id="train-success-text" role="status" aria-live="polite"></p>
+              <div class="action-row">
+                <button id="train-open-detect" class="primary" type="button">Open Detect</button>
+                <button id="train-compare" class="secondary" type="button">
+                  Compare on a new image
+                </button>
+                <button id="train-download-onnx" class="secondary" type="button">
+                  Download custom.onnx
+                </button>
+              </div>
+              <p class="note">
+                Parity reference: <code>python_ref/parity_check.py</code> trains the same fixture
+                with the numpy reference and runs <code>run_wasm_parity.mjs</code> through
+                <code>dect_wasm.wasm</code>; losses and weights match within 1e-6. This is a small
+                custom detector (dect-nano), not a general-purpose model.
+              </p>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

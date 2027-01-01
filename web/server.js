@@ -46,6 +46,10 @@ const IMAGE_ID_RE = /^[a-z0-9]{4,}$/;
 
 // CONTRACT §1: weight_count(C) = 6032 + 33*(5+C)  (C=2 -> 6263).
 const weightCount = (nClasses) => 6032 + 33 * (5 + nClasses);
+// SSDLite head: one softmax row per class plus one background row, 192-feature
+// patch descriptor + bias per row (mirrors web/src/head.ts).
+const HEAD_FEAT = 8 * 8 * 3;
+const headWeightCount = (nClasses) => (nClasses + 1) * (HEAD_FEAT + 1);
 
 // MIME map adapted from the demo server; added .webp / .ico / .txt.
 const MIME = {
@@ -133,6 +137,20 @@ async function sendFile(req, res, filePath) {
   }
   const ext = path.extname(filePath).toLowerCase();
   const isDocument = ext === '.html';
+  if (isDocument) {
+    // Tells the client that the state API lives behind this server (a static
+    // deploy of the same build does not inject this flag and uses IndexedDB).
+    const text = data.toString('utf8');
+    if (text.includes('</head>')) {
+      data = Buffer.from(
+        text.replace(
+          '</head>',
+          '<meta name="dect-server" content="1" /><script>window.__DECT_SERVER__=true;</script></head>',
+        ),
+        'utf8',
+      );
+    }
+  }
   res.writeHead(200, {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     ...SECURITY_HEADERS,
@@ -349,6 +367,8 @@ async function readDataset() {
 
 function pickModelSummary(m) {
   return {
+    kind: m.kind === 'ssdlite-head' ? 'ssdlite-head' : 'dect-nano',
+    run_id: typeof m.run_id === 'string' ? m.run_id : undefined,
     classes: m.classes,
     n_classes: m.n_classes,
     epochs: m.epochs,
@@ -477,11 +497,15 @@ function validateModel(body) {
   if (!Number.isInteger(nClasses) || nClasses < 1 || nClasses > 64) {
     throw httpError(400, 'n_classes must be an integer in 1..64');
   }
-  const expectedWeightCount = weightCount(nClasses);
+  const kind = body.kind === undefined ? 'dect-nano' : body.kind;
+  if (kind !== 'dect-nano' && kind !== 'ssdlite-head') {
+    throw httpError(400, "kind must be 'dect-nano' or 'ssdlite-head'");
+  }
+  const expectedWeightCount = kind === 'ssdlite-head' ? headWeightCount(nClasses) : weightCount(nClasses);
   if (!Number.isInteger(body.weight_count) || body.weight_count !== expectedWeightCount) {
     throw httpError(
       400,
-      `weight_count must be ${expectedWeightCount} for n_classes=${nClasses}`,
+      `weight_count must be ${expectedWeightCount} for n_classes=${nClasses} (${kind})`,
     );
   }
   if (!Array.isArray(body.classes) || body.classes.length !== nClasses) {
@@ -699,7 +723,7 @@ async function listSampleGroups() {
     throw err;
   }
   return entries
-    .filter((ent) => ent.isDirectory() && !ent.name.startsWith('.'))
+    .filter((ent) => ent.isDirectory() && !ent.name.startsWith('.') && ent.name !== 'datasets')
     .map((ent) => ent.name)
     .sort();
 }
@@ -731,6 +755,116 @@ async function handleSamples(req, res) {
   sendJson(req, res, 200, { items });
 }
 
+function bundledDatasetDir(name) {
+  if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(name)) {
+    throw httpError(400, 'invalid dataset name');
+  }
+  const base = path.resolve(SAMPLES_DIR, 'datasets');
+  const abs = path.resolve(base, name);
+  if (!abs.startsWith(base + path.sep)) throw httpError(403, 'forbidden');
+  return abs;
+}
+
+async function handleListDatasets(req, res) {
+  const base = path.join(SAMPLES_DIR, 'datasets');
+  let entries;
+  try {
+    entries = await fsp.readdir(base, { withFileTypes: true });
+  } catch (err) {
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') entries = [];
+    else throw err;
+  }
+  const items = [];
+  for (const ent of entries) {
+    if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
+    try {
+      const txt = await fsp.readFile(path.join(base, ent.name, 'dataset.json'), 'utf8');
+      const d = JSON.parse(txt);
+      items.push({
+        id: ent.name,
+        title: String(d.title || ent.name),
+        description: String(d.description || ''),
+        classes: Array.isArray(d.classes) ? d.classes.filter((c) => typeof c === 'string') : [],
+        images: Array.isArray(d.images) ? d.images.length : 0,
+        holdout: Array.isArray(d.holdout) ? d.holdout.filter((f) => typeof f === 'string') : [],
+      });
+    } catch {
+      // unreadable dataset folder: skip
+    }
+  }
+  items.sort((a, b) => a.id.localeCompare(b.id));
+  sendJson(req, res, 200, { items });
+}
+
+async function handleLoadSampleDataset(req, res) {
+  const body = await readJsonBody(req);
+  if (!isPlainObject(body)) throw httpError(400, 'body must be a JSON object');
+  const name = typeof body.name === 'string' && body.name ? body.name : 'field-marks';
+  const dir = bundledDatasetDir(name);
+  let raw;
+  try {
+    raw = JSON.parse(await fsp.readFile(path.join(dir, 'dataset.json'), 'utf8'));
+  } catch {
+    throw httpError(404, `sample dataset not found: ${name}`);
+  }
+  const classes = Array.isArray(raw.classes) ? raw.classes.filter((c) => typeof c === 'string') : [];
+  const srcImages = Array.isArray(raw.images) ? raw.images : [];
+  const dataset = await readDataset();
+  const clsMap = classes.map((cls) => {
+    let idx = dataset.classes.indexOf(cls);
+    if (idx < 0) {
+      if (dataset.classes.length >= 64) throw httpError(400, 'at most 64 classes are supported');
+      dataset.classes.push(cls);
+      idx = dataset.classes.length - 1;
+    }
+    return idx;
+  });
+  const existing = new Set(dataset.images.map((im) => im.name));
+  let added = 0;
+  let skipped = 0;
+  for (const im of srcImages) {
+    if (!isPlainObject(im) || typeof im.name !== 'string') continue;
+    const imgName = im.name;
+    if (existing.has(imgName)) {
+      skipped++;
+      continue;
+    }
+    const ext = validateImageName(imgName);
+    const rel = typeof im.file === 'string' ? im.file : `images/${imgName}`;
+    const imgPath = path.resolve(dir, rel);
+    if (!imgPath.startsWith(dir + path.sep)) continue;
+    const buf = await fsp.readFile(imgPath);
+    const { id, file } = await saveImageBytes(buf, ext);
+    const boxes = (Array.isArray(im.boxes) ? im.boxes : [])
+      .filter((b) => isPlainObject(b))
+      .map((b) => ({
+        cls: clsMap[b.cls] ?? clsMap[0] ?? 0,
+        x1: Number(b.x1),
+        y1: Number(b.y1),
+        x2: Number(b.x2),
+        y2: Number(b.y2),
+      }))
+      .filter((b) => [b.x1, b.y1, b.x2, b.y2].every(Number.isFinite));
+    dataset.images.push({ id, name: imgName, file, w: Number(im.w), h: Number(im.h), boxes });
+    existing.add(imgName);
+    added++;
+  }
+  await writeFileAtomic(path.join(STATE_DIR, 'dataset.json'), JSON.stringify(dataset));
+  const holdout = (Array.isArray(raw.holdout) ? raw.holdout : [])
+    .filter((f) => typeof f === 'string')
+    .map((f) => ({
+      name: f,
+      url: `files/datasets/${encodeURIComponent(name)}/${encodeURIComponent(f)}`,
+    }));
+  sendJson(req, res, 200, {
+    classes: dataset.classes,
+    images: dataset.images,
+    added,
+    skipped,
+    holdout,
+  });
+}
+
 async function handleGetModel(req, res) {
   let data;
   try {
@@ -756,6 +890,43 @@ async function handlePostModel(req, res) {
   const body = await readJsonBody(req);
   validateModel(body);
   await writeFileAtomic(path.join(STATE_DIR, 'model.json'), JSON.stringify(body));
+  sendJson(req, res, 200, { ok: true });
+}
+
+async function handleGetRuns(req, res) {
+  let txt = null;
+  try {
+    txt = await fsp.readFile(path.join(STATE_DIR, 'runs.json'), 'utf8');
+  } catch (err) {
+    if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') throw err;
+  }
+  if (txt === null) {
+    sendJson(req, res, 200, { items: [] });
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(txt);
+  } catch {
+    throw httpError(500, 'runs.json is corrupt');
+  }
+  const items = isPlainObject(parsed) && Array.isArray(parsed.items) ? parsed.items : [];
+  sendJson(req, res, 200, { items });
+}
+
+async function handlePutRuns(req, res) {
+  const body = await readJsonBody(req);
+  if (!isPlainObject(body) || !Array.isArray(body.items)) {
+    throw httpError(400, 'body.items must be an array');
+  }
+  if (body.items.length > 50) throw httpError(400, 'at most 50 runs can be stored');
+  for (const item of body.items) {
+    if (!isPlainObject(item) || typeof item.id !== 'string' || item.id.length === 0) {
+      throw httpError(400, 'each run needs a string id');
+    }
+    validateModel(item.model);
+  }
+  await writeFileAtomic(path.join(STATE_DIR, 'runs.json'), JSON.stringify(body));
   sendJson(req, res, 200, { ok: true });
 }
 
@@ -788,6 +959,16 @@ async function handleApi(req, res, pathname, query) {
     case '/api/samples':
       if (method === 'GET' || method === 'HEAD') return handleSamples(req, res);
       throw httpError(405, 'method not allowed', { Allow: 'GET, HEAD' });
+    case '/api/datasets':
+      if (method === 'GET' || method === 'HEAD') return handleListDatasets(req, res);
+      throw httpError(405, 'method not allowed', { Allow: 'GET, HEAD' });
+    case '/api/dataset/load-sample':
+      if (method === 'POST') return handleLoadSampleDataset(req, res);
+      throw httpError(405, 'method not allowed', { Allow: 'POST' });
+    case '/api/runs':
+      if (method === 'GET' || method === 'HEAD') return handleGetRuns(req, res);
+      if (method === 'PUT') return handlePutRuns(req, res);
+      throw httpError(405, 'method not allowed', { Allow: 'GET, HEAD, PUT' });
     case '/api/model':
       if (method === 'GET' || method === 'HEAD') return handleGetModel(req, res);
       if (method === 'POST') return handlePostModel(req, res);
@@ -824,6 +1005,24 @@ async function handleStatic(req, res, pathname) {
     if (!group || !file) throw httpError(404, 'not found');
     const base = path.resolve(SAMPLES_DIR, group);
     if (!base.startsWith(SAMPLES_DIR + path.sep)) throw httpError(403, 'forbidden');
+    const filePath = path.resolve(base, file);
+    if (filePath === base || !filePath.startsWith(base + path.sep)) {
+      throw httpError(403, 'forbidden');
+    }
+    return sendFile(req, res, filePath);
+  }
+
+  // /files/datasets/<name>/<file> -> SAMPLES_DIR/datasets/<name>/<file>
+  if (pathname.startsWith('/files/datasets/')) {
+    const rest = pathname.slice('/files/datasets/'.length);
+    const slash = rest.indexOf('/');
+    const name = slash >= 0 ? rest.slice(0, slash) : '';
+    const file = slash >= 0 ? rest.slice(slash + 1) : '';
+    if (!name || !file || file.includes('/')) throw httpError(404, 'not found');
+    const base = path.resolve(SAMPLES_DIR, 'datasets', name);
+    if (!base.startsWith(path.resolve(SAMPLES_DIR, 'datasets') + path.sep)) {
+      throw httpError(403, 'forbidden');
+    }
     const filePath = path.resolve(base, file);
     if (filePath === base || !filePath.startsWith(base + path.sep)) {
       throw httpError(403, 'forbidden');

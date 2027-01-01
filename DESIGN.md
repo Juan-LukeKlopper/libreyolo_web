@@ -1,58 +1,289 @@
-# Design
+---
+name: dect
+description: Browser workbench for object detection — annotate, train a tiny detector in WASM, detect
+colors:
+  hi-vis: "#ffe24b"
+  hi-vis-deep: "#f6d12a"
+  ink: "#14140f"
+  ink-soft: "#4a4738"
+  paper: "#fcfbf4"
+  paper-2: "#f1efe2"
+  paper-3: "#e4e1cd"
+  muted: "#6d6858"
+  mark: "#ff4d00"
+  stage: "#101010"
+  ok: "#1c7a45"
+  warn: "#9a5b00"
+  danger: "#c42b1c"
+typography:
+  display:
+    fontFamily: "Barlow Condensed, Arial Narrow, sans-serif"
+    fontSize: "26px"
+    fontWeight: 800
+    lineHeight: 1
+    letterSpacing: "0.01em"
+  wordmark:
+    fontFamily: "Barlow Condensed, Arial Narrow, sans-serif"
+    fontSize: "40px"
+    fontWeight: 800
+    lineHeight: 0.78
+    letterSpacing: "-0.01em"
+  readout:
+    fontFamily: "Barlow Condensed, Arial Narrow, sans-serif"
+    fontSize: "22px"
+    fontWeight: 700
+    lineHeight: 1
+    letterSpacing: "0.02em"
+  body:
+    fontFamily: "Barlow, system-ui, sans-serif"
+    fontSize: "15px"
+    fontWeight: 400
+    lineHeight: 1.45
+  label:
+    fontFamily: "Barlow, system-ui, sans-serif"
+    fontSize: "11px"
+    fontWeight: 700
+    lineHeight: 1.2
+    letterSpacing: "0.13em"
+  mono:
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+    fontSize: "11.5px"
+    fontWeight: 400
+rounded:
+  none: "0px"
+  chip: "2px"
+spacing:
+  xs: "4px"
+  sm: "8px"
+  md: "16px"
+  lg: "24px"
+  nav: "64px"
+  dock: "72px"
+components:
+  button-primary:
+    backgroundColor: "{colors.mark}"
+    textColor: "#ffffff"
+    rounded: "{rounded.none}"
+    padding: "0 16px"
+    height: "52px"
+  button-secondary:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.none}"
+    padding: "0 16px"
+    height: "48px"
+  button-danger:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.danger}"
+    rounded: "{rounded.none}"
+    padding: "0 16px"
+    height: "48px"
+  field-select:
+    backgroundColor: "{colors.hi-vis}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.none}"
+    padding: "0 40px 0 12px"
+    height: "48px"
+  tab-active:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.hi-vis}"
+    rounded: "{rounded.none}"
+    padding: "0 16px"
+  nav-bar:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.hi-vis}"
+    height: "64px"
+  stage:
+    backgroundColor: "{colors.stage}"
+    textColor: "{colors.hi-vis}"
+  class-chip:
+    backgroundColor: "{colors.ink}"
+    textColor: "#ffffff"
+    rounded: "{rounded.chip}"
+    padding: "4px 8px"
+---
 
-<!-- impeccable:design-schema 1 -->
+# Design System: dect
 
-## World
+## Overview
 
-Proof desk: a late-night review table for annotated screens. A warm near-black desk, cream
-paper text, and one committed vermilion wax-pencil accent that marks the live decision (active
-tab, primary action, focus, crop marks on the canvas frame). Flat surfaces separated by 1px rules
-replace stacked cards; the preview sits like a proof sheet inside a marked frame.
+**Creative North Star: "Field Mark"**
+
+dect looks like the kit a site surveyor carries: a hi-vis vest, a roll of hazard tape, a
+black marker and a pad of paper sheets. The interface is the marking language of the physical
+world, applied to pixels. The shell is saturated hi-vis yellow with ink black rules and type;
+the work happens on paper sheets; the photo sits on an ink stage with orange bracket marks.
+This replaces the previous warm dark "proof desk" entirely — it is not a repaint of it.
+
+The physical scene forces the palette: a phone held one-handed outdoors, in daylight, glanced
+at between shots. Hi-vis yellow reads in sunlight, ink black holds contrast on paper, and the
+orange mark is reserved for the one thing the user is acting on — the primary button, the
+selected tab, the active slider thumb, the bounding box they just drew.
+
+**Key Characteristics:**
+- Mobile-first: three-tab bar fixed to the bottom of the phone, a dock with the primary action
+  sitting just above it, and a full-screen annotation editor that owns the whole viewport.
+- Flat and hard: 2–3px ink borders, no radii beyond 2px, no shadows, no glass, no glow.
+- Two surfaces: hi-vis shell (navigation, dock, empty states) against paper sheets (content)
+  and the ink stage (image and canvas).
+- One signal orange `#ff4d00` for primary action, focus, selection and detection brackets.
+- Barlow Condensed 700–800 for stencilled headings, labels and big numeric readouts; Barlow for
+  UI copy; monospace only for box coordinates and log lines.
 
 ## Colors
 
-| token | value | role |
-|---|---|---|
-| `--bg` | `#14110d` | app ground |
-| `--surface` | `#1b1712` | header, bench, table head |
-| `--surface-2` | `#241f18` | cards, secondary fills |
-| `--inset` | `#0f0c09` | inputs, canvas beds, log |
-| `--line` / `--line-strong` | `#332b21` / `#4c4132` | rules, control borders |
-| `--text` / `--muted` / `--faint` | `#f2ead9` / `#b7ab93` / `#92866f` | type ramp |
-| `--accent` / `--accent-strong` | `#ff5c33` / `#ff7a55` | wax pencil (primary action, active tab, focus, crop marks) |
-| `--accent-ink` | `#1b0f09` | text on accent |
-| `--ok` | `#93d0a5` | capability / success |
-| `--danger` | `#ff9788` | destructive actions and errors |
+Hi-vis yellow and ink black carry the shell; paper carries the work; one signal orange marks
+the live decision.
 
-Class colors come from `classColor(cls)` (deterministic HSL per class id) and tint chips and
-boxes. Chart series: training `#ff5c33`, validation `#8fb7c9`.
+### Primary
+- **Hi-vis (`#ffe24b`)**: app ground, masthead, dock, selects, empty-state fill, hi-vis marks
+  on the ink stage and readout strip.
+- **Hi-vis deep (`#f6d12a`)**: reserved for pressed or selected hi-vis surfaces.
+- **Signal mark (`#ff4d00`)**: primary button, focus ring, slider thumb, selected thumbnail
+  ring, progress bar, training-loss series, brand tick.
 
-## Type
+### Neutral
+- **Ink (`#14140f`)**: type, 2–3px rules, borders, the stage ground, the bottom tab bar, the
+  readout strip.
+- **Ink soft (`#4a4738`)**: secondary copy, field labels, captions on paper.
+- **Paper (`#fcfbf4`)**: content sheets and controls on paper.
+- **Paper 2 (`#f1efe2`)**: table headers, stat cells, sample panel fill.
+- **Paper 3 (`#e4e1cd`)**: range track, progress trough.
+- **Muted (`#6d6858`)**: meta text, coordinates, placeholder copy.
+- **Stage (`#101010`)**: the image stage and the annotation canvas bed.
 
-System UI stack for everything (operate surface): body 14px/1.5; h2 15px/660; labels 12.5px
-muted; table 13px, headers 12px; functional text floor 12px; tabular numerals on counts, loss,
-latency and coordinates; monospace only for box coordinates and numeric logs.
+### Status
+- **Ok (`#1c7a45`)**, **Warn (`#9a5b00`)**, **Danger (`#c42b1c`)**: save state, validation and
+  destructive actions only. On the ink stage, status text switches to hi-vis.
 
-## Layout and components
+Class colors come from `classColor(cls)` (deterministic HSL per class id, 72% / 55%) and are
+used unchanged for chips and canvas boxes. Chart validation series is `#2f6f9f`.
 
-- Top bar 56px: wordmark `dect` + descriptor, text tabs with a 2px vermilion underline when
-  active, capability badges right.
-- Detect: control bar (detector select, confidence slider, Run, status) over a single bordered
-  bench split into three columns (source | preview | detections) by vertical rules. No nested
-  cards: the dropzone is an unfilled dashed area; frames are plain insets.
-- Preview frame carries two vermilion crop corners (top-left, bottom-right) as its signature
-  mark.
-- Dataset: flat `block` sections (Classes, Dataset images, editor) separated by rules; sample
-  picker and image cards use 16:9 thumbs.
-- Train: inline stat strip (5 cells with dividers), fields row, progress bar, 720px loss chart,
-  mono log, flat success card.
-- Radius 4-5px; no glow, no glass, no shadows; hover raises border to accent.
+## Typography
 
-## Motion
+**Display / Labels / Body:** Barlow Condensed 700–800 sets every heading, button, tab and big
+readout, at a stencil-like tight line height. Barlow 400–700 carries body copy, labels and
+inputs. Monospace is reserved for box coordinates and the training log.
 
-Quiet: 120ms border/background transitions on controls, 150ms progress width, one spinner.
-Prefers-reduced-motion stops the spinner.
+### Hierarchy
+- **Wordmark** (800, 40px, 0.78 line-height, lowercase): `dect` with a 9px orange square tick.
+- **Screen title / h2** (800, 26px, uppercase, 0.01em): block headings, block uppercase.
+- **Readout** (700, 22px, uppercase, tabular numerals): latency and detection count on the ink
+  strip, stat values at 34px.
+- **Button** (800, 21–26px, uppercase, 0.03em): primary and secondary actions.
+- **Field label** (700, 11px, uppercase, 0.13em): above selects, sliders and inputs.
+- **Body** (400, 15px, 1.45): descriptions, notes, empty-state copy.
+- **Small / meta** (12.5px); **coordinates** (mono, 11.5px). Nothing functional sits below
+  11px.
 
-## Voice
+## Layout
 
-Direct, terse labels; no eyebrow labels, no em dashes, no exclamation.
+Mobile is the default layout. The tab bar is `position: fixed` at the bottom (64px plus the
+safe-area inset); the Detect dock (72px) sits directly above it; the app main pads for both.
+Everything else is a single column of full-bleed bands separated by 2–3px ink rules.
+
+- Detect: stage (ink, canvas capped at `46dvh`) → readout strip → meta line → results list →
+  detector and confidence fields. The photo source lives in a bottom sheet opened by the
+  `Pick a photo` button in the dock.
+- Editor: a fixed full-screen ink surface with a hi-vis top bar, the canvas fitted to the
+  viewport, and a class select plus `Delete box` at the bottom.
+- From 900px: the tab bar returns to the masthead, Detect becomes a three-column bench
+  (source 280px | stage and controls | results 320px) on paper inside a 3px ink frame,
+  and Dataset and Train cap at 1040px.
+- Spacing rhythm: 16px page padding, 12px between fields, 8px between controls, 20–24px
+  inside desktop blocks. Touch targets never drop below 44px on phones.
+
+## Elevation & Depth
+
+No shadows anywhere. Depth comes from three flat grounds — hi-vis shell, paper sheet, ink
+stage — each separated by a 2–3px ink rule. The only overlay is the mobile source sheet and the
+full-screen editor, both signalled by a 3px ink top border rather than a shadow.
+
+## Shapes
+
+Square corners everywhere (`0px`); only class chips use a 2px radius. Buttons, selects,
+inputs, cards, thumbnails and the progress bar are hard rectangles. The photo stage carries a
+hazard-tape band (an authored diagonal SVG tile, 16×8px) along its top edge; the empty state
+uses a dashed 2px ink border; nothing else is decorative.
+
+## Components
+
+**Buttons.** Stencil caps in Barlow Condensed 800. Primary is orange with a 2px ink border and
+white text, 52px min height; secondary is paper with ink border; danger is paper with a red
+border and red text. All press with a 1px downward shift, never a shadow. Disabled states drop
+to 40% opacity.
+
+**Tabs.** Bottom bar on phones: ink ground, hi-vis icon and label, active tab inverts to hi-vis
+ground with ink text. Desktop: boxed tabs in the masthead with the same inversion.
+
+**Fields.** 11px uppercase label above a 48px control. Selects are hi-vis with an ink chevron;
+the confidence slider is a paper-3 track with a 30×38px orange thumb and a 28px condensed
+readout. Inputs on paper are 16px text (no iOS zoom).
+
+**Detection list.** Mobile rows are a grid: class chip left, 26px condensed confidence right,
+monospace coordinates beneath. Desktop falls back to a real table with a paper-2 header row.
+
+**Stage and readout.** The ink stage holds the image with orange class boxes drawn by the
+detector; below it an ink strip prints the latency and detection count in condensed caps,
+followed by a paper meta line with the image name and `Edit boxes`.
+
+**Dock.** Fixed above the tab bar: `Pick a photo` (paper) and `Run` (orange), each 52px, in
+hi-vis with a 3px ink top border.
+
+**Source sheet.** A bottom sheet with a dashed `Choose a photo` dropzone, a 3-column sample
+grid and a 3-column dataset grid; tapping an image loads it and closes the sheet.
+
+**Editor.** Full-screen on phones: hi-vis top bar with `Back`, the image title and save state;
+ink canvas stage with 8 white square handles scaled to the CSS pixel; bottom bar with the class
+select and a red-outlined `Delete box`; coordinates print in monospace under the bar.
+
+**Dataset cards.** Two columns on phones: 4:3 thumbnail, name, box count and dimensions, class
+chips, and `Edit` / `Delete` buttons at 44px. The classes block sits below the images and uses
+44px chips with a dedicated delete target.
+
+**Train.** Five stat cells (condensed values over uppercase labels), four parameter fields in
+a 2-column grid, a full-width orange `Train model` button, a hazard-free orange progress bar,
+a light loss chart (orange training, blue validation) and a hi-vis success card.
+
+## Accessibility
+
+- **Landmarks and headings:** a skip link first in the tab order (`#app-main`), one `h1`
+  (`dect`), an `h2` per screen (a screen-reader-only `Detect` heading opens the detect
+  panel), and `h2` per block.
+- **Keyboard:** the tab bar is an ARIA tablist with roving tabindex and arrow/Home/End keys;
+  the photo sheet and the annotation editor are modal dialogs that set the background
+  `inert`, trap Tab, close on Escape (sheet) and restore focus to the control that opened
+  them. The canvas is a keyboard-operable annotation surface: `N` adds a box, `[`/`]` select,
+  arrows move, `Alt`+arrows resize, `Delete` removes, `Esc` deselects; the box list below it
+  offers the same select/delete actions as buttons.
+- **Names and state:** every control has an accessible name that contains its visible text;
+  class chips pick ink or white text by luminance (`classChipColors`) so every chip and
+  canvas label stays at 4.5:1; the preview canvas carries a live description
+  ("Detection preview of beach.jpg · 17 detections"); async state (detection latency,
+  training status/success, editor coordinates/save state, alerts) are live regions.
+- **Focus:** `:focus-visible` is a 3px ink ring on light surfaces and a 3px hi-vis ring inside
+  the ink editor and on the dark tab bar.
+- **Motion and targets:** `prefers-reduced-motion` stops transitions and the spinner; touch
+  targets stay at 44px or taller.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** keep the shell hi-vis and the work on paper — that contrast is the system.
+- **Do** reserve `#ff4d00` for the live decision: primary action, focus, selection, marks.
+- **Do** keep every touch target at 44px or taller on phones and every functional label at
+  11px or larger.
+- **Do** use Barlow Condensed for anything that reads as a stencil or a readout, Barlow for
+  prose and controls.
+- **Do** separate bands with 2–3px ink rules instead of cards, shadows or gaps.
+- **Do** keep a keyboard path for every pointer action and announce async state in a live
+  region.
+
+### Don't:
+- **Don't** reintroduce the warm dark proof-desk palette or any dark-mode chrome beyond the
+  ink stage.
+- **Don't** round corners, add shadows, glows, glass or gradient text.
+- **Don't** put hover-only affordances on controls that matter on touch.
+- **Don't** use monospace outside coordinates, logs and code.
+- **Don't** let anything overflow horizontally: long tokens wrap (`overflow-wrap: anywhere`)
+  and the mobile viewport must keep `scrollWidth === innerWidth`.

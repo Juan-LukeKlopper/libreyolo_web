@@ -180,3 +180,138 @@ old `scripts/`) remains on disk as history.
   `classes:["object"]`, touch resize moved the box, no console errors; screenshots reviewed.
   Desktop e2e re-run clean; tsc clean, vitest 55/55, vite build; `impeccable detect` clean;
   tailnet updated.
+
+## Round 4 (2027-01-01): mobile-first redesign — "field mark"
+
+- **Visual world replaced** (impeccable, `impeccable` skill): the warm dark proof-desk is gone.
+  New system in `DESIGN.md`: hi-vis yellow `#ffe24b` shell, ink `#14140f` rules and type,
+  paper `#fcfbf4` sheets, ink stage `#101010`, one signal orange `#ff4d00` mark. Barlow
+  Condensed (stencilled headings, readouts) + Barlow (UI), self-hosted in `src/fonts/` (no
+  CDN). Hazards-tape band on the stage; square corners, no shadows.
+- **Mobile shell**: tabs moved to a fixed bottom bar (64px + safe area) with icons; Detect has
+  a fixed dock (`Pick a photo` / `Run`) above it; the photo source (dropzone, samples grid,
+  dataset grid) is a bottom sheet that closes on selection; results sit above the detector
+  fields; the annotation editor is a full-screen ink surface with hi-vis top bar, fitted
+  canvas and a bottom class/delete bar.
+- **New bits**: sample thumbnails grid in the source sheet (`#detect-samples-grid`), source
+  sheet toggle (`#detect-pick`, `#detect-source-close`), restyled loss chart colours to the
+  new palette, overflow-safe long tokens (no horizontal scroll at 390 or 360).
+- **Verified**: `tsc` clean, `vitest` 55/55, `vite build` OK; Playwright mobile e2e at 390×844
+  and 360×800 with real CDP touch events: pick sample → 17 detections (~0.9–2.2 s),
+  add sample, open editor, touch-drawn/resized/moved/deleted box, auto class `object`, add
+  class, train 3 epochs → saved, reload, no console errors, `scrollWidth === innerWidth` at
+  every step; desktop 1280×860 unaffected. `impeccable detect` on the running app: 0 findings.
+- Decision page for the direction round (390×844 sketches of Detect): Field Mark (assigned),
+  Cyanotype Plate (pick), category standard; rendered at `.impeccable/` (not committed).
+
+## Round 5 (2027-01-01): accessibility pass + bundled sample dataset
+
+- **Accessibility (WCAG AA, axe-core clean)**: skip link and landmarks; roving-tabindex
+  tablist with arrow/Home/End keys; photo sheet and full-screen editor are modal dialogs with
+  `inert` background, Tab trap, Escape and focus restore; the annotation canvas is keyboard
+  operable (`N` new box, `[`/`]` select, arrows move, `Alt`+arrows resize, `Delete`, `Esc`)
+  with a box list fallback; every control's accessible name includes its visible text; the
+  preview canvas carries a live label; detection latency, training status/success, editor
+  coordinates and alerts are live regions; `classChipColors()` keeps chips and canvas labels
+  at 4.5:1 (unit-tested for 80 class ids); focus ring is ink on light, hi-vis on the ink
+  editor; primary button text switched to ink (5.55:1 on `#ff4d00`).
+  Verified: axe-core 4.x — 0 violations across 7 states × 2 viewports (390×844, 1280×860);
+  Playwright keyboard + accessibility-tree script (`keyboard-a11y.mjs` in session scratch)
+  confirms skip link, tab keys, sheet trap/Escape/restore, keyboard box create/move/resize/
+  delete, editor trap/restore, and named landmarks/tabs/buttons/images/headings.
+- **Bundled sample dataset** (`samples/datasets/field-marks`): 16 synthetic workshop scenes
+  (640×400) with 38 ground-truth boxes across `cone`, `ball`, `crate`, plus 2 holdout scenes
+  not in training. `GET /api/datasets`, `POST /api/dataset/load-sample` (merge by name,
+  class remap), static `files/datasets/<name>/<file>`.
+- **One-tap flow**: Dataset → `Load sample dataset` (pre-fills train params 150 epochs /
+  lr 0.01 / batch 2 when still at defaults); Train → `Train model` (~30 s, final loss ~0.6);
+  Train success → `Compare on a new image` loads holdout-1 and runs base LibreYOLO26 and the
+  custom model side by side in the Detect tab (`Base vs custom` button also re-runs it on any
+  loaded photo). Verified end to end at 390×844: base labels both objects `vase`; the custom
+  model finds `cone` 0.46 and `ball` 0.76 on the holdout.
+
+## Round 6 (2027-01-01): static-deploy mode (Vercel preview) with client persistence
+
+`server.js` and its `/api/*` state routes do not exist on a static host (Vercel preview returned
+404 on `POST api/dataset/load-sample`), so the app now detects its backend at runtime and
+runs end to end with **zero server**:
+
+- **Static sample assets** under `web/public/`: `samples/photos/` + `samples/photos.json`
+  (sample picker), `sample-datasets/field-marks/` (16 images, `dataset.json`, holdouts) and
+  `sample-datasets/index.json`. These mirror the repo's `samples/` folder and ship in `dist/`.
+- **Client-side storage fallback** (`web/src/api.ts`): when the page was not served by
+  `server.js`, every state operation uses **IndexedDB** (DB `dect`: `kv` for the dataset and
+  the model file, `images` for blobs; object URLs are minted per image). Covers dataset
+  classes/boxes, uploaded and sample images, the sample-dataset loader, model save/delete, and
+  state reload across page refreshes.
+- **Runtime detection**: `server.js` injects `<script>window.__DECT_SERVER__=true</script>`
+  into `index.html` when it serves the build; the client checks that flag (no probe request, so
+  no 404 noise in the console on a static host). `document.body.dataset.storage` is `server`
+  or `local`.
+- **Verified against a plain static server** (`python3 -m http.server --directory web/dist`,
+  no API routes): 390×844 — load sample dataset (16 images · 3 classes · 38 boxes), touch-draw
+  a box and persist it (39 boxes), train preset 150/0.01/2 runs to completion (loss 0.68),
+  compare shows base `vase, vase` vs custom `ball, cone, ball`; reload keeps dataset, classes
+  and the trained model (badge `Custom model: 3 classes · 150 epochs`); 0 console errors, no
+  horizontal scroll; 360×800 checked; axe-core 0 violations in both static and server modes.
+  Local `server.js` mode re-verified (flag injected, full example run clean).
+
+## Round 7 (2027-01-01): asset pass — first load 834 KB → 193 KB
+
+Measured at 390×844 against `python3 -m http.server` (no compression), first paint requests only:
+
+| asset | before | after |
+| --- | --- | --- |
+| total first load | 833,993 B | 193,385 B (−77%) |
+| index.html | 23.5 KB (5.0 gz / 4.2 br) | same |
+| JS bundle | 73.3 KB (24.7 gz / 21.8 br) | 74.6 KB (25 gz / 22 br) |
+| CSS | 26.3 KB (6.0 gz / 5.3 br) | 26.3 KB |
+| fonts (5 woff2) | 132 KB | 74.8 KB |
+| sample photos | 2,058 KB PNG | 539 KB WebP |
+| sample dataset images | 5,041 KB PNG | 139 KB WebP |
+
+- `vendor/ort.min.js` is no longer a blocking `<script>`; `initOrt()` (`web/src/ort.ts`) injects
+  it on first detect/train use. ORT's wasm (`ort-wasm-simd*.wasm`, 10.6 MB each, 2.9 MB gz / 1.9 MB br)
+  and the 49.7 MB LibreYOLO26 ONNX now load only when a detector actually runs — never on first paint.
+- Fonts subset with `pyftsubset` (Barlow 400/600/700, Barlow Condensed 700/800; Barlow 500 dropped).
+- Removed unused `vendor/ort-wasm.wasm`, `vendor/ort-wasm-threaded.wasm` (9.9 MB each),
+  `model/ssdlite_mobilenet_v2_coco_int8.onnx` (7.8 MB) and `public/test` (1.5 MB); Vite sourcemaps off.
+- `web/public` + `web/dist`: 124 MB → 89 MB (models 67 MB, ort 22 MB).
+- Re-verified after the pass: build clean, vitest 56/56, static + server flows, axe 0.
+
+## Round 8 (2027-01-01): dataset hand-off, SSDLite head, import, run history
+
+- **Dataset → Train hand-off**: a dark "Next step" block closes the Dataset tab with the readiness
+  line (`16 images · 38 boxes · 3 classes ready to train`) and a primary `Next: Train a model →`
+  button (disabled until there is ≥1 class and ≥1 box) that switches to Train and focuses the view.
+- **Model picker in Train**: `dect-nano` (existing Rust/WASM detector) or `SSDLite + trained head`.
+  SSDLite's frozen COCO graph proposes boxes on every training image; ground-truth boxes become
+  class patches and low-overlap proposals become background patches, then a softmax head over an
+  8×8 RGB descriptor (192 features, one row per class + background) trains in JS with Adam using the
+  same epochs / lr / batch / seed fields. Saved as `model.json` with `kind: "ssdlite-head"` and
+  `weight_count = (C+1)·193`. On Detect the custom mode runs SSDLite proposals → head → per-class
+  NMS, the Detector dropdown reads `Custom model · SSDLite head`, and the badge carries the kind.
+  Measured on the bundled dataset (60 epochs, val loss 0.0019): scene-02 → `ball 0.998`,
+  `cone 0.995`. Recall is bounded by SSDLite's proposals — it does not propose the crate, so no
+  crate is reported. `custom.onnx` export stays dect-nano only.
+- **Annotated dataset import**: a drop/tap zone in Dataset accepts YOLO `.txt` labels + images
+  (+ optional `classes.txt` / `obj.names`), a COCO JSON + images, or a `dataset.json` export.
+  Parsed in `web/src/import.ts` (normalized YOLO boxes converted to pixels, COCO `xywh` converted
+  and clamped, declared sizes rescaled to the real file when they differ); classes merge into the
+  dataset by name; the status line reports `Imported N images · M boxes · K classes from <format>`
+  plus warnings. Works in server mode and in static IndexedDB mode.
+- **Run history + comparison chart**: every run is stored with hyperparameters, both loss curves,
+  best epoch/value and its full model payload — `GET/PUT /api/runs` (`state/runs.json`) in server
+  mode, IndexedDB `kv.runs` in static mode — capped at 12, surviving reloads.
+  The chart keeps previous runs on top of the current one behind a checkbox (grey dashed), draws the
+  current run in orange (train) and blue (val), and marks the best point of the current/selected
+  run with a green diamond + `best eN`. Hover, tap, or the keyboard (←/→ epoch, ↑/↓ run, Shift = 10
+  epochs, Home/End) inspects points; the readout lists run, epoch, loss, val loss, lr, batch, seed
+  and model kind. The run list/detail panel restores any run onto Detect with **Load this model**
+  (or removes it), and a `<details>` block exposes run-summary and per-epoch tables for screen
+  readers.
+- **Verification**: `npm run build` clean, vitest 76 tests (13 import + 12 head added), 390×844 and
+  1280×860 renders, server and static e2e runs of the whole flow (sample load → hand-off → 2 runs →
+  load older run → SSDLite head run → detect with head → 3-format import → reload persistence),
+  0 console errors, no horizontal overflow, axe-core 0 violations across 10 states × 2 viewports in
+  both modes, touch annotation e2e unchanged and passing.

@@ -16,7 +16,11 @@ export interface DatasetImage {
   boxes: Box[];
 }
 
+export type ModelKind = 'dect-nano' | 'ssdlite-head';
+
 export interface ModelSummary {
+  kind?: ModelKind;
+  run_id?: string;
   classes: string[];
   n_classes: number;
   epochs: number;
@@ -31,6 +35,24 @@ export interface ModelSummary {
 
 export interface ModelFile extends ModelSummary {
   weights_b64: string;
+}
+
+/** One persisted training run: hyperparameters, curves and the model it produced. */
+export interface RunRecord {
+  id: string;
+  kind: ModelKind;
+  created: string;
+  classes: string[];
+  epochs: number;
+  lr: number;
+  batch: number;
+  seed: number;
+  loss: number[];
+  val_loss: number[];
+  best_epoch: number;
+  best_metric: 'val_loss' | 'loss';
+  best_value: number;
+  model: ModelFile;
 }
 
 export interface AppState {

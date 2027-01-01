@@ -26,3 +26,6 @@ scripts/*.py
 AGENTLOG.md
 *.log
 .DS_Store
+
+# impeccable scratch
+.impeccable/
