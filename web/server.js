@@ -1,7 +1,7 @@
 /*
  * dect local server.
  *
- * Adapted from /home/jl/onnx-wasm-perf-demo/server.js (MIT, same author):
+ * Adapted from the onnx-wasm-perf-demo server (MIT, same author):
  * zero-dependency Node http server, MIME map (incl. .wasm/.onnx), path-traversal
  * guard, Cache-Control rules and the Cross-Origin Isolation headers (COOP/COEP/
  * CORP) needed for SharedArrayBuffer / threaded onnxruntime-web WASM.

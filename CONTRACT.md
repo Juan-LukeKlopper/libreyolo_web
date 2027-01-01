@@ -1,11 +1,10 @@
 # dect — build contract (rev 2)
 
-Everyone codes against this. Plan: `~/.commandcode/plans/browser-wasm-custom-detector.md`.
-Reference (read-only): `/home/jl/onnx-wasm-perf-demo`.
+Everyone codes against this. Product and visual docs: `PRODUCT.md`, `DESIGN.md`.
 
 Hard rules:
 - **No Python outside `python_ref/`.** Server = Node, UI = TypeScript/Vite, trainer = Rust→WASM.
-- Workspace: `/home/jl/dect`. App lives in `web/` (built to `web/dist`), state in `web/state/`.
+- Repository layout: the app lives in `web/` (built to `web/dist`), runtime state in `web/state/`.
 - The web UI must work at `/` and under a `/dect` path prefix: every URL the client
   builds comes from `BASE = location.pathname.endsWith('/') ? location.pathname : location.pathname + '/'`.
 - No CDN. No network at runtime.
@@ -113,7 +112,7 @@ Build to `web/public/dect_wasm.wasm` via `scripts/build_wasm.sh`
 
 ## 2. Node server `web/server.js` (zero deps, ESM, Node ≥ 20)
 
-Base: `/home/jl/onnx-wasm-perf-demo/server.js` (MIME map, traversal guard, COOP/COEP/CORP
+Adapted from the onnx-wasm-perf-demo server (MIME map, traversal guard, COOP/COEP/CORP
 headers, cache-control). Add:
 - env: `PORT`/argv[2] default 8765; `ROOT` default `web/dist` (relative to server.js);
   `STATE_DIR` default `web/state`; `SAMPLES_DIR` default `../samples` (one subdirectory per sample group).

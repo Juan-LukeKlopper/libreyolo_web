@@ -28,8 +28,8 @@ per-image resize/target preprocessing).
 
 Example:
     .venv/bin/python python_ref/train_cli.py \
-        --state /home/jl/dect/web/state --epochs 30 --seed 0 --batch 8 \
-        --lr 0.001 --out /home/jl/dect/web/state/model_ref.json
+        --state web/state --epochs 30 --seed 0 --batch 8 \
+        --lr 0.001 --out web/state/model_ref.json
 """
 
 from __future__ import annotations
