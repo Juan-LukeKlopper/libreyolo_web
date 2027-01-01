@@ -271,7 +271,7 @@ export function decodeYolo(
 }
 
 export async function createYoloRunner(): Promise<YoloRunner> {
-  initOrt();
+  await initOrt();
   const session = await ort.InferenceSession.create(
     new URL(YOLO_MODEL_PATH, document.baseURI).href,
     { executionProviders: ['wasm'], graphOptimizationLevel: 'all' },

@@ -1,54 +1,54 @@
 {
   "items": [
     {
-      "name": "beach.jpg",
+      "name": "beach.webp",
       "group": "photos",
-      "url": "samples/photos/beach.jpg"
+      "url": "samples/photos/beach.webp"
     },
     {
-      "name": "dogs.jpg",
+      "name": "dogs.webp",
       "group": "photos",
-      "url": "samples/photos/dogs.jpg"
+      "url": "samples/photos/dogs.webp"
     },
     {
-      "name": "sample-01.jpg",
+      "name": "sample-01.webp",
       "group": "photos",
-      "url": "samples/photos/sample-01.jpg"
+      "url": "samples/photos/sample-01.webp"
     },
     {
-      "name": "sample-02.jpg",
+      "name": "sample-02.webp",
       "group": "photos",
-      "url": "samples/photos/sample-02.jpg"
+      "url": "samples/photos/sample-02.webp"
     },
     {
-      "name": "sample-03.jpg",
+      "name": "sample-03.webp",
       "group": "photos",
-      "url": "samples/photos/sample-03.jpg"
+      "url": "samples/photos/sample-03.webp"
     },
     {
-      "name": "sample-04.jpg",
+      "name": "sample-04.webp",
       "group": "photos",
-      "url": "samples/photos/sample-04.jpg"
+      "url": "samples/photos/sample-04.webp"
     },
     {
-      "name": "sample-05.jpg",
+      "name": "sample-05.webp",
       "group": "photos",
-      "url": "samples/photos/sample-05.jpg"
+      "url": "samples/photos/sample-05.webp"
     },
     {
-      "name": "sample-06.jpg",
+      "name": "sample-06.webp",
       "group": "photos",
-      "url": "samples/photos/sample-06.jpg"
+      "url": "samples/photos/sample-06.webp"
     },
     {
-      "name": "sample-07.jpg",
+      "name": "sample-07.webp",
       "group": "photos",
-      "url": "samples/photos/sample-07.jpg"
+      "url": "samples/photos/sample-07.webp"
     },
     {
-      "name": "sample-08.jpg",
+      "name": "sample-08.webp",
       "group": "photos",
-      "url": "samples/photos/sample-08.jpg"
+      "url": "samples/photos/sample-08.webp"
     }
   ]
 }

@@ -8,8 +8,8 @@
   ],
   "images": [
     {
-      "name": "scene-01.png",
-      "file": "images/scene-01.png",
+      "name": "scene-01.webp",
+      "file": "images/scene-01.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -30,8 +30,8 @@
       ]
     },
     {
-      "name": "scene-02.png",
-      "file": "images/scene-02.png",
+      "name": "scene-02.webp",
+      "file": "images/scene-02.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -52,8 +52,8 @@
       ]
     },
     {
-      "name": "scene-03.png",
-      "file": "images/scene-03.png",
+      "name": "scene-03.webp",
+      "file": "images/scene-03.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -81,8 +81,8 @@
       ]
     },
     {
-      "name": "scene-04.png",
-      "file": "images/scene-04.png",
+      "name": "scene-04.webp",
+      "file": "images/scene-04.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -110,8 +110,8 @@
       ]
     },
     {
-      "name": "scene-05.png",
-      "file": "images/scene-05.png",
+      "name": "scene-05.webp",
+      "file": "images/scene-05.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -132,8 +132,8 @@
       ]
     },
     {
-      "name": "scene-06.png",
-      "file": "images/scene-06.png",
+      "name": "scene-06.webp",
+      "file": "images/scene-06.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -154,8 +154,8 @@
       ]
     },
     {
-      "name": "scene-07.png",
-      "file": "images/scene-07.png",
+      "name": "scene-07.webp",
+      "file": "images/scene-07.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -176,8 +176,8 @@
       ]
     },
     {
-      "name": "scene-08.png",
-      "file": "images/scene-08.png",
+      "name": "scene-08.webp",
+      "file": "images/scene-08.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -205,8 +205,8 @@
       ]
     },
     {
-      "name": "scene-09.png",
-      "file": "images/scene-09.png",
+      "name": "scene-09.webp",
+      "file": "images/scene-09.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -234,8 +234,8 @@
       ]
     },
     {
-      "name": "scene-10.png",
-      "file": "images/scene-10.png",
+      "name": "scene-10.webp",
+      "file": "images/scene-10.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -256,8 +256,8 @@
       ]
     },
     {
-      "name": "scene-11.png",
-      "file": "images/scene-11.png",
+      "name": "scene-11.webp",
+      "file": "images/scene-11.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -278,8 +278,8 @@
       ]
     },
     {
-      "name": "scene-12.png",
-      "file": "images/scene-12.png",
+      "name": "scene-12.webp",
+      "file": "images/scene-12.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -300,8 +300,8 @@
       ]
     },
     {
-      "name": "scene-13.png",
-      "file": "images/scene-13.png",
+      "name": "scene-13.webp",
+      "file": "images/scene-13.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -322,8 +322,8 @@
       ]
     },
     {
-      "name": "scene-14.png",
-      "file": "images/scene-14.png",
+      "name": "scene-14.webp",
+      "file": "images/scene-14.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -351,8 +351,8 @@
       ]
     },
     {
-      "name": "scene-15.png",
-      "file": "images/scene-15.png",
+      "name": "scene-15.webp",
+      "file": "images/scene-15.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -380,8 +380,8 @@
       ]
     },
     {
-      "name": "scene-16.png",
-      "file": "images/scene-16.png",
+      "name": "scene-16.webp",
+      "file": "images/scene-16.webp",
       "w": 640,
       "h": 400,
       "boxes": [
@@ -403,7 +403,7 @@
     }
   ],
   "holdout": [
-    "holdout-1.png",
-    "holdout-2.png"
+    "holdout-1.webp",
+    "holdout-2.webp"
   ]
 }

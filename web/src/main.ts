@@ -20,7 +20,7 @@ import { classChipColors, drawBaseDetections, drawBoxes } from './detection';
 import { crossOriginIsolated, sabSupported, simdSupported } from './device';
 import { loadImageFromFile, loadImageFromUrl } from './image';
 import { buildDectOnnx } from './onnx';
-import { createBaseRunner, createCustomRunner, detectCustom, initOrt } from './ort';
+import { createBaseRunner, createCustomRunner, detectCustom } from './ort';
 import { splitTrainVal, trainModel } from './train';
 import { decodeWeightsB64, encodeWeightsB64 } from './wasm';
 import { createYoloRunner } from './yolo';
@@ -2159,11 +2159,6 @@ async function boot(): Promise<void> {
   renderDetectSampleSelect();
   renderDatasetSamplesPanel();
   drawLossChart([], []);
-  try {
-    initOrt();
-  } catch (e) {
-    showBanner(`ONNX Runtime init failed: ${errorMessage(e)}`);
-  }
 
   try {
     state = await getState();
