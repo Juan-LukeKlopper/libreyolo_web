@@ -9,7 +9,7 @@
  * Postprocess: undo letterbox, clip to image, drop empty boxes, keep scores > conf,
  * per-class NMS (IoU 0.45) on the raw canvas boxes, top 300.
  */
-import { imageToRgb } from './image';
+import { cachedImageToRgb } from './image';
 import { initOrt } from './ort';
 
 import type { BaseDetection } from './types';
@@ -103,6 +103,18 @@ export const YOLO_NAMES: readonly string[] = [
   'hair drier',
   'toothbrush',
 ];
+
+const letterboxCache = new WeakMap<HTMLImageElement, { rgb: { data: Uint8Array; w: number; h: number }; lb: Letterboxed }>();
+
+/** Letterbox of the cached RGB pixels, memoised per image element. */
+export function cachedLetterbox(img: HTMLImageElement): Letterboxed {
+  const rgb = cachedImageToRgb(img);
+  const hit = letterboxCache.get(img);
+  if (hit && hit.rgb === rgb) return hit.lb;
+  const lb = letterboxYolo(rgb.data, rgb.w, rgb.h);
+  letterboxCache.set(img, { rgb, lb });
+  return lb;
+}
 
 export interface YoloRunner {
   detect(img: HTMLImageElement, conf?: number): Promise<BaseDetection[]>;
@@ -280,8 +292,8 @@ export async function createYoloRunner(): Promise<YoloRunner> {
   return {
     async detect(img: HTMLImageElement, conf: number = YOLO_CONF): Promise<BaseDetection[]> {
       if (disposed) throw new Error('LibreYOLO runner has been disposed');
-      const { data, w, h } = imageToRgb(img);
-      const lb = letterboxYolo(data, w, h);
+      const { w, h } = cachedImageToRgb(img);
+      const lb = cachedLetterbox(img);
       const tensor = new ort.Tensor('float32', lb.data, [1, 3, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE]);
       const results = await session.run({ images: tensor });
       const boxes = results['boxes'];

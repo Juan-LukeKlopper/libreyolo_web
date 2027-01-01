@@ -13,6 +13,20 @@ export interface DectWasm {
     lr: number,
   ): number;
   evalLoss(imgs: Float64Array, objs: Float64Array, cls: Int32Array, box: Float64Array, batchN: number): number;
+  /** Loss + gradients (no weight update) with explicit loss denominators. */
+  gradAccum(
+    imgs: Float64Array,
+    objs: Float64Array,
+    cls: Int32Array,
+    box: Float64Array,
+    batchN: number,
+    denomObj: number,
+    pF: number,
+  ): number;
+  /** Copy the canonical f64 gradient vector from the last gradAccum/trainStep. */
+  getGrads(): Float64Array;
+  /** Apply one Adam update from canonical f64 gradients. */
+  applyGrads(grads: Float64Array, lr: number): void;
 }
 
 const IMG_W = 128;
@@ -90,6 +104,9 @@ class WasmHeap {
 
   /** Read `count` little-endian f64 values from wasm memory as a fresh Float64Array. */
   readF64(ptr: number, count: number): Float64Array {
+    if (IS_LITTLE_ENDIAN && ptr % 8 === 0) {
+      return new Float64Array(this.memory.buffer, ptr, count).slice();
+    }
     const out = new Float64Array(count);
     const dv = new DataView(this.memory.buffer, ptr, count * 8);
     for (let i = 0; i < count; i++) out[i] = dv.getFloat64(i * 8, true);
@@ -106,7 +123,7 @@ class WasmHeap {
 }
 
 export async function loadWasm(url?: string): Promise<DectWasm> {
-  const target = url ?? new URL('./dect_wasm.wasm', document.baseURI).href;
+  const target = url ?? wasmUrl();
   const res = await fetch(target);
   if (!res.ok) {
     throw new Error(`Failed to load dect_wasm.wasm from ${target} (HTTP ${res.status})`);
@@ -137,6 +154,9 @@ export async function loadWasm(url?: string): Promise<DectWasm> {
   const forwardFn = exportFn(exports, 'forward');
   const trainStepFn = exportFn(exports, 'train_step');
   const evalLossFn = exportFn(exports, 'eval_loss');
+  const gradAccumFn = exportFn(exports, 'grad_accum');
+  const getGradsFn = exportFn(exports, 'get_grads');
+  const applyGradsFn = exportFn(exports, 'apply_grads');
 
   const heap = new WasmHeap(
     memory,
@@ -269,9 +289,80 @@ export async function loadWasm(url?: string): Promise<DectWasm> {
         heap.releaseAll();
       }
     },
+
+    gradAccum(
+      imgs: Float64Array,
+      objs: Float64Array,
+      cls: Int32Array,
+      box: Float64Array,
+      batchN: number,
+      denomObj: number,
+      pF: number,
+    ): number {
+      requireInitialised();
+      if (!Number.isInteger(batchN) || batchN < 0) {
+        throw new Error(`dect wasm: invalid batch size ${batchN}`);
+      }
+      requireLength('imgs', imgs.length, batchN * IMG_ELEMS);
+      requireLength('objs', objs.length, batchN * GRID_CELLS);
+      requireLength('cls', cls.length, batchN * GRID_CELLS);
+      requireLength('box', box.length, batchN * BOX_ELEMS);
+      if (!Number.isFinite(denomObj) || denomObj <= 0) {
+        throw new Error(`dect wasm: invalid denomObj ${denomObj}`);
+      }
+      if (!Number.isFinite(pF) || pF < 0) {
+        throw new Error(`dect wasm: invalid positive count ${pF}`);
+      }
+      try {
+        const pImgs = heap.alloc(Math.max(1, batchN) * IMG_ELEMS * 8);
+        const pObjs = heap.alloc(Math.max(1, batchN) * GRID_CELLS * 8);
+        const pCls = heap.alloc(Math.max(1, batchN) * GRID_CELLS * 4);
+        const pBox = heap.alloc(Math.max(1, batchN) * BOX_ELEMS * 8);
+        if (batchN > 0) {
+          heap.write(pImgs, imgs);
+          heap.write(pObjs, objs);
+          heap.write(pCls, cls);
+          heap.write(pBox, box);
+        }
+        return Number(gradAccumFn(pImgs, pObjs, pCls, pBox, batchN, denomObj, pF));
+      } finally {
+        heap.releaseAll();
+      }
+    },
+
+    getGrads(): Float64Array {
+      const nClasses = requireInitialised();
+      const wc = weightCountFn(nClasses) >>> 0;
+      try {
+        const ptr = heap.alloc(wc * 8);
+        getGradsFn(ptr);
+        return heap.readF64(ptr, wc);
+      } finally {
+        heap.releaseAll();
+      }
+    },
+
+    applyGrads(grads: Float64Array, lr: number): void {
+      const nClasses = requireInitialised();
+      const wc = weightCountFn(nClasses) >>> 0;
+      requireLength('grads', grads.length, wc);
+      if (!Number.isFinite(lr) || lr < 0) throw new Error(`dect wasm: invalid learning rate ${lr}`);
+      try {
+        const ptr = heap.alloc(wc * 8);
+        heap.write(ptr, grads);
+        applyGradsFn(ptr, lr);
+      } finally {
+        heap.releaseAll();
+      }
+    },
   };
 
   return api;
+}
+
+/** Default location of the kernel's wasm binary. */
+export function wasmUrl(): string {
+  return new URL('./dect_wasm.wasm', document.baseURI).href;
 }
 
 /** Encode f64 weights as standard base64 of little-endian byte representation. */

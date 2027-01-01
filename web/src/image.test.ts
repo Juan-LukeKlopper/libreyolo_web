@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { INPUT_H, INPUT_W, resizeBilinear } from './image';
+import { INPUT_H, INPUT_W, cachedChw, cachedImageToRgb, resizeBilinear } from './image';
 
 describe('resizeBilinear', () => {
   it('matches the pixel-centre bilinear formula on a 2x2 image', () => {
@@ -76,5 +76,53 @@ describe('resizeBilinear', () => {
     expect(() => resizeBilinear(new Uint8Array(4), 2, 2)).toThrow(/too small/);
     expect(() => resizeBilinear(new Uint8Array(0), 0, 0)).toThrow();
     expect(() => resizeBilinear(new Uint8Array(12), 2.5, 2)).toThrow();
+  });
+});
+
+describe('preprocess caches', () => {
+  it('decodes each image element once and re-decodes when src changes', () => {
+    let draws = 0;
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        drawImage: () => {
+          draws++;
+        },
+        getImageData: (_x: number, _y: number, w: number, h: number) => ({
+          data: new Uint8ClampedArray(w * h * 4).fill(180),
+        }),
+      }),
+    };
+    const globals = globalThis as unknown as { document?: { createElement: () => unknown } };
+    const previous = globals.document;
+    globals.document = { createElement: () => canvas };
+    try {
+      const img = {
+        naturalWidth: 2,
+        naturalHeight: 2,
+        src: 'scene-01.webp',
+        currentSrc: 'scene-01.webp',
+      } as unknown as HTMLImageElement;
+      const rgb1 = cachedImageToRgb(img);
+      const rgb2 = cachedImageToRgb(img);
+      expect(rgb2).toBe(rgb1);
+      expect(draws).toBe(1);
+
+      const chw1 = cachedChw(img);
+      const chw2 = cachedChw(img);
+      expect(chw2).toBe(chw1);
+      expect(draws).toBe(1);
+      expect(chw1).toHaveLength(3 * INPUT_H * INPUT_W);
+
+      const mutable = img as unknown as { src: string; currentSrc: string };
+      mutable.src = 'scene-02.webp';
+      mutable.currentSrc = 'scene-02.webp';
+      const rgb3 = cachedImageToRgb(img);
+      expect(rgb3).not.toBe(rgb1);
+      expect(draws).toBe(2);
+    } finally {
+      globals.document = previous;
+    }
   });
 });

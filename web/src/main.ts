@@ -22,16 +22,18 @@ import { classChipColors, drawBaseDetections, drawBoxes } from './detection';
 import { crossOriginIsolated, sabSupported, simdSupported } from './device';
 import { boxFeatures, classifyProposals, dedupeProposals, trainHead } from './head';
 import { classNamesFromText, parseCocoJson, parseDectJson, parseYoloLabels } from './import';
-import { imageToRgb, loadImageFromFile, loadImageFromUrl } from './image';
+import { cachedImageToRgb, loadImageFromFile, loadImageFromUrl } from './image';
 import { buildDectOnnx } from './onnx';
-import { createBaseRunner, createCustomRunner, detectCustom } from './ort';
+import { createCustomRunner, detectCustom } from './custom';
+import { createBaseRunner } from './ort';
 import { splitTrainVal, trainModel } from './train';
 import { decodeWeightsB64, encodeWeightsB64 } from './wasm';
 import { createYoloRunner } from './yolo';
 import './styles.css';
 
 import type { EditorHandle } from './annotate';
-import type { BaseRunner, CustomRunner } from './ort';
+import type { CustomRunner } from './custom';
+import type { BaseRunner } from './ort';
 import type { HeadSample } from './head';
 import type { YoloLabelFile } from './import';
 import type { Proposal } from './head';
@@ -1110,6 +1112,10 @@ async function openEditorForImage(imageId: string): Promise<void> {
     return;
   }
 
+  // Pre-warm the SSDLite session while the user annotates so the 3+ s session
+  // create is not a stall on the first Detect (head models need it).
+  void ensureBaseRunner().catch(() => undefined);
+
   editingImageId = imageId;
   datasetImagesPanel.hidden = true;
   datasetEditor.hidden = false;
@@ -1289,11 +1295,10 @@ async function ensureCustomRunner(): Promise<CustomRunner> {
       throw new Error('Model changed while loading; please retry.');
     }
     const weights = decodeWeightsB64(modelFile.weights_b64, modelFile.weight_count);
-    const onnxBytes = buildDectOnnx(weights, modelFile.n_classes);
     if (generation !== modelGeneration) {
       throw new Error('Model changed while loading; please retry.');
     }
-    const runner = await createCustomRunner(onnxBytes);
+    const runner = await createCustomRunner(weights, modelFile.n_classes);
     if (generation !== modelGeneration) {
       runner.dispose();
       throw new Error('Model changed while loading; please retry.');
@@ -1339,7 +1344,7 @@ async function detectWithHead(img: HTMLImageElement, conf: number): Promise<Dete
   const head = await loadHead();
   const runner = await ensureBaseRunner();
   const proposals = await runner.detect(img);
-  const { data, w, h } = imageToRgb(img);
+  const { data, w, h } = cachedImageToRgb(img);
   return classifyProposals(
     { data, w, h },
     dedupeProposals(proposals.map((p) => ({ score: p.score, box: p.box }))),
@@ -2708,7 +2713,7 @@ async function trainSsdliteHead(
     done++;
     trainProgressText.textContent = `preparing SSDLite boxes for image ${done}/${images.length}…`;
     const el2 = await loadImageFromUrl(fileUrl(`state/${im.file}`));
-    const rgb = imageToRgb(el2);
+    const rgb = cachedImageToRgb(el2);
     const val = valIds.has(im.id);
     for (const b of im.boxes) {
       if (b.cls < 0 || b.cls >= nClasses) continue;

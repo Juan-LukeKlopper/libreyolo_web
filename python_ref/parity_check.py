@@ -7,7 +7,8 @@ a few normalized boxes per image), runs the numpy reference for 3 epochs
 
     node python_ref/run_wasm_parity.mjs train <fixture.json> <out.json> --wasm <wasm>
 
-and compares per-step losses and final weights (assert max |delta| <= 1e-6).
+and compares per-step losses and final weights (f32 kernel vs f64 reference,
+assert max |delta| <= 1e-4).
 
 Also checks bilinear resize parity: decodes
 samples/photos/sample-03.webp via PIL to RGB, computes
@@ -44,7 +45,12 @@ DEFAULT_WASM = ROOT / "web" / "public" / "dect_wasm.wasm"
 SAMPLE_IMAGE = ROOT / "samples" / "photos" / "sample-03.webp"
 RUNNER = HERE / "run_wasm_parity.mjs"
 
-TRAIN_TOL = 1e-6
+# The kernel now computes in f32 (NHWC + f32x4 SIMD); the numpy reference stays
+# f64. After 6 Adam steps the observed drift is ~1e-7 on losses and ~2e-6 on
+# weights, so these tolerances keep a wide margin while still failing on any
+# real math regression.
+LOSS_TOL = 1e-4
+WEIGHT_TOL = 1e-4
 RESIZE_TOL = 1e-12
 
 
@@ -172,10 +178,10 @@ def train_parity(wasm_path: Path, tmpdir: Path):
         max_dw = float(np.max(np.abs(js_weights - ref_weights)))
         print(f"  max |dLoss|    = {max_dloss:.6e}")
         print(f"  max |dWeights| = {max_dw:.6e}")
-        if not (max_dloss <= TRAIN_TOL):
-            problems.append(f"max |dLoss| {max_dloss:.6e} > tol {TRAIN_TOL:g}")
-        if not (max_dw <= TRAIN_TOL):
-            problems.append(f"max |dWeights| {max_dw:.6e} > tol {TRAIN_TOL:g}")
+        if not (max_dloss <= LOSS_TOL):
+            problems.append(f"max |dLoss| {max_dloss:.6e} > tol {LOSS_TOL:g}")
+        if not (max_dw <= WEIGHT_TOL):
+            problems.append(f"max |dWeights| {max_dw:.6e} > tol {WEIGHT_TOL:g}")
 
     return problems, max_dloss, max_dw
 
@@ -238,7 +244,7 @@ def main(argv=None) -> int:
                     failures.extend(f"train: {p}" for p in problems)
                 else:
                     print(f"TRAIN PARITY: PASS (max |dLoss|={max_dl:.3e}, "
-                          f"max |dWeights|={max_dw:.3e}, tol={TRAIN_TOL:g})")
+                          f"max |dWeights|={max_dw:.3e}, tol={WEIGHT_TOL:g})")
             except Exception as exc:  # noqa: BLE001 - report diagnostics, fail
                 print(f"TRAIN PARITY: FAIL ({type(exc).__name__}: {exc})")
                 failures.append(f"train: {exc}")

@@ -3,6 +3,8 @@
 set -euo pipefail
 
 export PATH="$HOME/.cargo/bin:$PATH"
+# f32x4 SIMD inner loops (wasm simd128).
+export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+simd128"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"

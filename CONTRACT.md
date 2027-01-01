@@ -11,6 +11,20 @@ Hard rules:
 
 ## 1. Custom model "dect-nano": math spec (Rust kernel + numpy reference + TS)
 
+### Numerics / tolerance
+
+The kernel's **external** ABI and weight vector stay f64 in the canonical layout
+below; **internally** it computes in f32 with NHWC activations and f32x4 SIMD
+(`wasm simd128`, built with `-C target-feature=+simd128`). The same forward
+pass also serves custom detection (`custom.ts` runs it directly instead of
+building an ONNX graph). Parity tolerances are therefore float32-scale, not
+bit-exact: the numpy f64 reference vs WASM must agree within
+`max |Δloss| <= 1e-4`, `max |Δweights| <= 1e-4` (observed ~1e-7 / ~2e-6 after
+6 pipeline steps), and forward logits within `~1e-4` relative. Trained-model
+quality is unchanged: on the bundled `field-marks` dataset (30 epochs, batch 8,
+lr 1e-3, seed 0) the final loss matches the old f64 kernel to <1e-6 and holdout
+detections are identical (confidence/box deltas ~1e-6 pixels/score).
+
 ### Shapes / constants
 - Input image: 128 (W) × 72 (H) RGB, layout **CHW f64**: `img[(c*72 + y)*128 + x]`, value `rgb/255`.
 - conv1 3→8 k3 s2 p1 → 64×36 · ReLU
@@ -104,11 +118,29 @@ pub extern "C" fn set_weights(ptr: *const f64)            // copies weight_count
 pub extern "C" fn forward(img: *const f64, out: *mut f64) // img 3*72*128 -> out NC*144
 pub extern "C" fn train_step(imgs: *const f64, objs: *const f64, cls: *const i32, box: *const f64, batch_n: usize, lr: f64) -> f64
 pub extern "C" fn eval_loss(imgs: *const f64, objs: *const f64, cls: *const i32, box: *const f64, batch_n: usize) -> f64
+pub extern "C" fn grad_accum(imgs: *const f64, objs: *const f64, cls: *const i32, box: *const f64, batch_n: usize, denom_obj: f64, p_f: f64) -> f64
+pub extern "C" fn get_grads(ptr: *mut f64)
+pub extern "C" fn apply_grads(grads: *const f64, lr: f64)
 ```
 `imgs` = contiguous `batch_n * 3*72*128`; `objs` = `batch_n*144`; `cls` = `batch_n*144`; `box` = `batch_n*576`.
 `eval_loss` = same loss formula with N=batch_n, P=positives across batch, no grads.
+`grad_accum` computes loss + canonical f64 gradients for a whole or partial batch
+using caller-supplied denominators (`denom_obj = N*144`, `p_f = P` of the full
+batch) without updating weights; `get_grads` reads them back; `apply_grads`
+does one Adam update and increments `t`. `train_step == grad_accum + apply_grads`.
 Build to `web/public/dect_wasm.wasm` via `scripts/build_wasm.sh`
-(`cargo build --release --target wasm32-unknown-unknown`, copy cdylib `.wasm`).
+(`cargo build --release --target wasm32-unknown-unknown` with
+`RUSTFLAGS="-C target-feature=+simd128"`, copy cdylib `.wasm`).
+
+### Training threads (SharedArrayBuffer)
+
+When COOP/COEP + `SharedArrayBuffer` + `Worker` are available, `train.ts` splits
+each batch across `min(3, hardwareConcurrency-1)` workers plus the main thread
+(`trainPool.ts` + `train-worker.ts`). Each worker owns its own wasm instance;
+weights live in a shared f64 region, each worker writes its partial canonical
+gradients into its own shared slot, and the main thread sums the slots (worker
+order, deterministic) and performs the single Adam update. Falls back to the
+single-thread `train_step` path otherwise.
 
 ## 2. Node server `web/server.js` (zero deps, ESM, Node ≥ 20)
 
@@ -210,6 +242,8 @@ export function loadImageFromFile(file: File): Promise<HTMLImageElement>;
 export function loadImageFromUrl(url: string): Promise<HTMLImageElement>;
 export function imageToRgb(img: HTMLImageElement): { data: Uint8Array; w: number; h: number };
 export function resizeBilinear(rgb: Uint8Array, w: number, h: number): Float64Array; // CHW f64 /255
+export function cachedImageToRgb(img: HTMLImageElement): { data: Uint8Array; w: number; h: number }; // per-element, invalidated on src change
+export function cachedChw(img: HTMLImageElement): Float64Array; // resizeBilinear of the cached RGB
 ```
 
 `detection.ts`
@@ -233,26 +267,37 @@ export interface DectWasm {
   forward(img: Float64Array): Float64Array;             // out length (5+C)*144
   trainStep(imgs: Float64Array, objs: Float64Array, cls: Int32Array, box: Float64Array, batchN: number, lr: number): number;
   evalLoss(imgs: Float64Array, objs: Float64Array, cls: Int32Array, box: Float64Array, batchN: number): number;
+  gradAccum(imgs: Float64Array, objs: Float64Array, cls: Int32Array, box: Float64Array, batchN: number, denomObj: number, pF: number): number;
+  getGrads(): Float64Array;
+  applyGrads(grads: Float64Array, lr: number): void;
 }
 export function loadWasm(url?: string): Promise<DectWasm>; // default new URL('./dect_wasm.wasm', document.baseURI).href
+export function wasmUrl(): string;
 export function encodeWeightsB64(w: Float64Array): string;
 export function decodeWeightsB64(b64: string, weightCount: number): Float64Array;
 ```
 
+`trainPool.ts` / `train-worker.ts`: SharedArrayBuffer batch threads (see §1).
+`yolo.ts` additionally exports `cachedLetterbox(img)` (per-element letterbox cache).
+
 `onnx.ts`
 ```ts
 export const ONNX_INPUT = 'images'; export const ONNX_OUTPUT = 'out';
-export function buildDectOnnx(weights: Float64Array, nClasses: number): Uint8Array; // valid ONNX ModelProto (opset 13), input [1,3,72,128], output [1,5+C,9,16]
+export function buildDectOnnx(weights: Float64Array, nClasses: number): Uint8Array; // export/download only; custom detect does not use ORT
 ```
 
-`ort.ts`
+`custom.ts` (dect-nano custom detection in the Rust/WASM kernel)
 ```ts
-export function initOrt(): void; // ort.env.wasm.wasmPaths = new URL('./vendor/', document.baseURI).href; logLevel warning
-export interface CustomRunner { run(chw: Float64Array): Promise<Float32Array>; dispose(): void; }
-export function createCustomRunner(onnx: Uint8Array): Promise<CustomRunner>;
-export interface BaseRunner { detect(img: HTMLImageElement): Promise<BaseDetection[]>; dispose(): void; }
+export interface CustomRunner { run(chw: Float64Array): Promise<Float64Array | Float32Array>; dispose(): void; }
+export function createCustomRunner(weights: Float64Array, nClasses: number): Promise<CustomRunner>;
+export function detectCustom(runner: CustomRunner, img: HTMLImageElement, nClasses: number, conf: number): Promise<Detection[]>; // cached RGB + CHW
+```
+
+`ort.ts` (base detectors only)
+```ts
+export function initOrt(): void; // ort.env.wasm.wasmPaths; numThreads; proxy=false; logLevel warning
+export interface BaseRunner { detect(img: HTMLImageElement): Promise<BaseDetection[]>; dispose(): void; } // uses cachedImageToRgb
 export function createBaseRunner(): Promise<BaseRunner>; // ./model/ssdlite_mobilenet_v2_coco.onnx (ORT-web wasm)
-export async function detectCustom(runner: CustomRunner, img: HTMLImageElement, nClasses: number, conf: number): Promise<Detection[]>;
 ```
 
 `benchmark.ts`
