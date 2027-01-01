@@ -242,7 +242,18 @@ export function decodeWeightsB64(b64: string, weightCount: number): Float64Array
 `onnx.ts`
 ```ts
 export const ONNX_INPUT = 'images'; export const ONNX_OUTPUT = 'out';
-export function buildDectOnnx(weights: Float64Array, nClasses: number): Uint8Array; // valid ONNX ModelProto (opset 13), input [1,3,72,128], output [1,5+C,9,16]
+export function buildDectOnnx(weights: Float64Array, nClasses: number, meta?): Uint8Array; // valid ONNX ModelProto (opset 13), input [1,3,72,128], output [1,5+C,9,16]
+export const HEAD_ONNX_INPUT = 'features'; export const HEAD_ONNX_LOGITS = 'logits'; export const HEAD_ONNX_PROBS = 'probs';
+export function buildHeadOnnx(weights: Float64Array, nClasses: number, meta?): Uint8Array; // classifier-only graph, input [N,192], outputs logits/probs [N,C+1]
+```
+
+`export.ts`
+```ts
+export type ExportFormat = 'bundle' | 'onnx' | 'safetensors' | 'json' | 'readme';
+export interface ExportModel { kind: ModelKind; classes: string[]; nClasses: number; weights: Float64Array; meta?; }
+export function buildExportFile(model: ExportModel, format: ExportFormat): { name; mime; bytes: Uint8Array };
+// bundle = store-only ZIP: README.md + <kind>.onnx + <kind>.safetensors + <kind>.weights.json
+// safetensors: F64 tensors + __metadata__; JSON: metadata + tensor table + flat f64 weights
 ```
 
 `ort.ts`

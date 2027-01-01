@@ -39,7 +39,9 @@ included Node server. The only network requests are for the assets the app itsel
   reload onto Detect.
 - **Base vs custom compare**: run both detectors on the same new image.
 - **Latency benchmark**: ×10 timing runs with mean / p50 / p95 / fps.
-- **Model export**: download the trained `dect-nano` weights as a self-contained `custom.onnx`.
+- **Model export**: download a trained custom model (dect-nano or SSDLite head) as a
+  self-contained ONNX file, safetensors, or JSON weights, or as a ZIP bundle with a README
+  covering classes, shapes, layers and how to run the model outside dect.
 - **Bundled sample data**: 10 sample photos and a ready-to-train synthetic dataset
   (`field-marks`: 16 scenes, 3 classes, 38 boxes, plus 2 holdout scenes).
 - **Static or local-server mode**: the same build works on a static host (IndexedDB storage)
@@ -147,8 +149,8 @@ enable threaded WASM (the app falls back to single-threaded WASM without them).
 | --- | --- | --- |
 | **LibreYOLO26-M (COCO)** | base, default | 80 COCO classes, ONNX (~48 MB), 640 letterbox pre/post-process, NMS in `web/src/yolo.ts` |
 | **SSDLite MobileNet v2 (COCO)** | base | 90-class COCO graph via ONNX Runtime Web (~20 MB), also used as proposal source for head training |
-| **dect-nano** (`Custom model · dect-nano`) | custom, trained in WASM | 128×72 RGB input, 3 conv + 1×1 head on a 16×9 grid, `6032 + 33·(5+C)` weights (~6.2k at 2 classes), 1–64 classes; exports `custom.onnx` |
-| **SSDLite + trained head** (`Custom model · SSDLite head`) | custom, trained in JS | frozen SSDLite proposals + softmax head over 8×8 RGB patches (192 features) per class + background; no ONNX export |
+| **dect-nano** (`Custom model · dect-nano`) | custom, trained in WASM | 128×72 RGB input, 3 conv + 1×1 head on a 16×9 grid, `6032 + 33·(5+C)` weights (~6.2k at 2 classes), 1–64 classes; exports a self-contained ONNX detector graph, safetensors and JSON weights |
+| **SSDLite + trained head** (`Custom model · SSDLite head`) | custom, trained in JS | frozen SSDLite proposals + softmax head over 8×8 RGB patches (192 features) per class + background; exports the trained classifier as ONNX, safetensors and JSON (the frozen SSDLite backbone stays in dect) |
 
 Base detectors always work with no training and are the default selection on every load. A
 trained custom model appears as a manual choice in the detector select.

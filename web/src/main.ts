@@ -24,6 +24,7 @@ import { boxFeatures, classifyProposals, dedupeProposals, trainHead } from './he
 import { classNamesFromText, parseCocoJson, parseDectJson, parseYoloLabels } from './import';
 import { imageToRgb, loadImageFromFile, loadImageFromUrl } from './image';
 import { buildDectOnnx } from './onnx';
+import { buildExportFile } from './export';
 import { createBaseRunner, createCustomRunner, detectCustom } from './ort';
 import { splitTrainVal, trainModel } from './train';
 import { decodeWeightsB64, encodeWeightsB64 } from './wasm';
@@ -31,6 +32,7 @@ import { createYoloRunner } from './yolo';
 import './styles.css';
 
 import type { EditorHandle } from './annotate';
+import type { ExportFormat, ExportModel } from './export';
 import type { BaseRunner, CustomRunner } from './ort';
 import type { HeadSample } from './head';
 import type { YoloLabelFile } from './import';
@@ -239,7 +241,12 @@ const trainError = byId<HTMLParagraphElement>('train-error');
 const trainSuccess = byId<HTMLDivElement>('train-success');
 const trainSuccessText = byId<HTMLParagraphElement>('train-success-text');
 const trainOpenDetectBtn = byId<HTMLButtonElement>('train-open-detect');
-const trainDownloadOnnxBtn = byId<HTMLButtonElement>('train-download-onnx');
+const trainDownloadBundleBtn = byId<HTMLButtonElement>('train-download-bundle');
+const trainExportCard = byId<HTMLElement>('train-export-card');
+const trainExportFormat = byId<HTMLSelectElement>('train-export-format');
+const trainExportBtn = byId<HTMLButtonElement>('train-export-btn');
+const trainExportNote = byId<HTMLParagraphElement>('train-export-note');
+const trainExportStatus = byId<HTMLSpanElement>('train-export-status');
 const trainLoadSampleBtn = byId<HTMLButtonElement>('train-load-sample');
 const trainCompareBtn = byId<HTMLButtonElement>('train-compare');
 const trainModelDect = byId<HTMLInputElement>('train-model-dect');
@@ -1802,7 +1809,6 @@ let trainRunning = false;
 let trainCancelRequested = false;
 let trainElapsedTimer: number | null = null;
 let trainStartTime = 0;
-let lastTrained: { weights: Float64Array; nClasses: number } | null = null;
 let lastLogEpoch = -1;
 let lastLogLine: HTMLDivElement | null = null;
 
@@ -1819,8 +1825,16 @@ function updateTrainControls(): void {
   trainCancelBtn.disabled = !trainRunning;
   trainDeleteModelBtn.hidden = state.model === null;
   trainDeleteModelBtn.disabled = trainRunning || state.model === null;
-  trainDownloadOnnxBtn.disabled =
-    trainRunning || state.model === null || modelKind(state.model) === 'ssdlite-head';
+  trainDownloadBundleBtn.disabled = trainRunning || state.model === null;
+  trainExportCard.hidden = state.model === null;
+  trainExportBtn.disabled = trainRunning || state.model === null;
+  trainExportFormat.disabled = trainRunning || state.model === null;
+  if (state.model) {
+    trainExportNote.textContent =
+      modelKind(state.model) === 'ssdlite-head'
+        ? 'ONNX is the trained classifier over 8×8 patch features (the frozen SSDLite backbone stays in dect). Safetensors and JSON keep the exact float64 weights; the ZIP adds a README.'
+        : 'ONNX is the full detector graph. Safetensors and JSON keep the exact float64 weights; the ZIP adds a README with layer shapes and usage.';
+  }
   renderHandoff();
 
   trainLoadSampleBtn.hidden = trainRunning || (!noClasses && !noBoxes);
@@ -2432,6 +2446,29 @@ function renderRunDetail(): void {
       `${best} · created ${rec.created} · classes: ${rec.classes.join(', ') || 'none'}`,
     ),
   );
+
+  const exportRow = el('div', 'export-controls run-export');
+  const formatField = el('label', 'field export-format-field');
+  const formatLabel = el('span', 'field-label', 'Export run');
+  const formatSelect = el('select', 'run-export-format');
+  for (const [value, label] of EXPORT_FORMAT_OPTIONS) {
+    const option = el('option', undefined, label);
+    option.value = value;
+    formatSelect.append(option);
+  }
+  formatField.append(formatLabel, formatSelect);
+  const exportBtn = el('button', 'secondary small-btn', 'Export run');
+  exportBtn.type = 'button';
+  exportBtn.disabled = trainRunning;
+  const exportStatus = el('span', 'status-text run-export-status');
+  exportStatus.setAttribute('role', 'status');
+  exportStatus.setAttribute('aria-live', 'polite');
+  exportBtn.addEventListener('click', () => {
+    const value = formatSelect.value;
+    void handleExportRun(rec, isExportFormat(value) ? value : 'bundle', exportStatus);
+  });
+  exportRow.append(formatField, exportBtn, exportStatus);
+  runDetailEl.append(exportRow);
 }
 
 function renderRunPanel(): void {
@@ -2504,7 +2541,6 @@ async function loadRunModel(rec: RunRecord): Promise<void> {
     const fresh = await getState();
     state.model = fresh.model ?? rec.model;
     invalidateCustomRunner();
-    lastTrained = null;
     detectModeSelect.value = 'custom';
     renderModelBadge();
     syncModeSelect();
@@ -2627,7 +2663,6 @@ async function finishTrainSuccess(
   trainStatusEl.textContent = 'saving model…';
   await saveModel(payload);
 
-  lastTrained = kind === 'dect-nano' ? { weights, nClasses } : null;
   state.model = payload as ModelSummary;
   invalidateCustomRunner();
   liveSeries = null;
@@ -2864,7 +2899,6 @@ async function handleDeleteModel(): Promise<void> {
     invalidateCustomRunner();
     const fresh = await getState();
     state.model = fresh.model;
-    lastTrained = null;
     trainSuccess.hidden = true;
     renderModelBadge();
     syncModeSelect();
@@ -2884,23 +2918,81 @@ async function handleDeleteModel(): Promise<void> {
   }
 }
 
-function handleDownloadOnnx(): void {
-  if (state.model && modelKind(state.model) === 'ssdlite-head') {
-    showBanner(
-      'ONNX export covers dect-nano models only; the SSDLite head ships inside model.json.',
-    );
-    return;
-  }
-  if (!lastTrained) {
-    showBanner('Train a dect-nano model in this session before downloading custom.onnx.');
-    return;
-  }
+const EXPORT_FORMAT_OPTIONS: [ExportFormat, string][] = [
+  ['bundle', 'ZIP bundle: ONNX + safetensors + JSON + README'],
+  ['onnx', 'ONNX (.onnx)'],
+  ['safetensors', 'Safetensors (.safetensors)'],
+  ['json', 'JSON weights (.json)'],
+  ['readme', 'README (.md)'],
+];
+
+function isExportFormat(value: string): value is ExportFormat {
+  return EXPORT_FORMAT_OPTIONS.some(([f]) => f === value);
+}
+
+function fmtBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function exportModelFromFile(modelFile: ModelFile): ExportModel {
+  const kind = modelKind(modelFile);
+  const weights = decodeWeightsB64(modelFile.weights_b64, modelFile.weight_count);
+  return {
+    kind,
+    classes: modelFile.classes,
+    nClasses: modelFile.n_classes,
+    weights,
+    meta: {
+      run_id: modelFile.run_id,
+      created: modelFile.created,
+      epochs: modelFile.epochs,
+      lr: modelFile.lr,
+      batch: modelFile.batch,
+      seed: modelFile.seed,
+      loss: modelFile.loss,
+      val_loss: modelFile.val_loss,
+    },
+  };
+}
+
+function downloadModelExport(modelFile: ModelFile, format: ExportFormat): string {
+  const file = buildExportFile(exportModelFromFile(modelFile), format);
+  downloadBlob(new Blob([new Uint8Array(file.bytes)], { type: file.mime }), file.name);
+  return `${file.name} (${fmtBytes(file.bytes.length)})`;
+}
+
+async function handleExportCurrent(format: ExportFormat): Promise<void> {
+  if (trainRunning || state.model === null) return;
+  const chosen: ExportFormat = isExportFormat(format) ? format : 'bundle';
+  trainExportStatus.textContent = '';
   try {
-    const bytes = buildDectOnnx(lastTrained.weights, lastTrained.nClasses);
-    const blob = new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' });
-    downloadBlob(blob, 'custom.onnx');
+    const modelFile = await getModel();
+    const summary = downloadModelExport(modelFile, chosen);
+    trainExportStatus.textContent = `Exported ${summary}`;
   } catch (e) {
-    showBanner(`Could not build ONNX model: ${errorMessage(e)}`);
+    const msg = errorMessage(e);
+    trainExportStatus.textContent = '';
+    showBanner(`Export failed: ${msg}`);
+  }
+}
+
+async function handleExportRun(
+  rec: RunRecord,
+  format: ExportFormat,
+  statusEl: HTMLElement,
+): Promise<void> {
+  if (trainRunning) return;
+  const chosen: ExportFormat = isExportFormat(format) ? format : 'bundle';
+  statusEl.textContent = '';
+  try {
+    const summary = downloadModelExport(rec.model, chosen);
+    statusEl.textContent = `Exported ${summary}`;
+  } catch (e) {
+    const msg = errorMessage(e);
+    statusEl.textContent = '';
+    showBanner(`Export failed: ${msg}`);
   }
 }
 
@@ -3119,7 +3211,11 @@ function wireEvents(): void {
     syncModeSelect();
     if (detectImg) void runDetect();
   });
-  trainDownloadOnnxBtn.addEventListener('click', () => handleDownloadOnnx());
+  trainDownloadBundleBtn.addEventListener('click', () => void handleExportCurrent('bundle'));
+  trainExportBtn.addEventListener('click', () => {
+    const value = trainExportFormat.value;
+    void handleExportCurrent(isExportFormat(value) ? value : 'bundle');
+  });
   trainDeleteModelBtn.addEventListener('click', () => void handleDeleteModel());
 
   for (const radio of [trainModelDect, trainModelSsdlite]) {

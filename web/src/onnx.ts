@@ -1,5 +1,9 @@
 export const ONNX_INPUT = 'images';
 export const ONNX_OUTPUT = 'out';
+export const HEAD_ONNX_INPUT = 'features';
+export const HEAD_ONNX_LOGITS = 'logits';
+export const HEAD_ONNX_PROBS = 'probs';
+export const HEAD_ONNX_FEAT = 8 * 8 * 3; // 192
 
 // dect-nano weight layout (flat f64, exact order / shapes per CONTRACT §1):
 //   W1 [8][3][3][3]   216     b1 [8]        8
@@ -92,7 +96,9 @@ function tensorProto(name: string, dims: number[], data: Float32Array): Uint8Arr
   return w.finish();
 }
 
-function valueInfo(name: string, dims: number[]): Uint8Array {
+type Dim = number | string;
+
+function valueInfo(name: string, dims: Dim[]): Uint8Array {
   const w = new ProtoWriter();
   w.string(1, name);
   w.message(2, (type) => {
@@ -102,7 +108,8 @@ function valueInfo(name: string, dims: number[]): Uint8Array {
       tensor.message(2, (shape) => {
         for (const d of dims) {
           shape.message(1, (dim) => {
-            dim.uint(1, d); // dim_value
+            if (typeof d === 'number') dim.uint(1, d); // dim_value
+            else dim.string(2, d); // dim_param (symbolic)
           });
         }
       });
@@ -117,6 +124,24 @@ function intAttr(name: string, values: number[]): Uint8Array {
   for (const v of values) w.uint(8, v); // AttributeProto.ints
   w.uint(20, 7); // AttributeProto.AttributeType.INTS
   return w.finish();
+}
+
+function intScalarAttr(name: string, value: number): Uint8Array {
+  const w = new ProtoWriter();
+  w.string(1, name);
+  w.uint(3, value); // AttributeProto.i
+  w.uint(20, 2); // AttributeProto.AttributeType.INT
+  return w.finish();
+}
+
+function addMetaProps(model: ProtoWriter, props: Record<string, string>): void {
+  for (const [key, value] of Object.entries(props)) {
+    model.message(14, (entry) => {
+      // StringStringEntryProto { key: 1, value: 2 }
+      entry.string(1, key);
+      entry.string(2, value);
+    });
+  }
 }
 
 interface ConvSpec {
@@ -153,12 +178,61 @@ function reluNode(name: string, input: string, output: string): Uint8Array {
   return w.finish();
 }
 
+function binaryNode(
+  opType: string,
+  name: string,
+  inputA: string,
+  inputB: string,
+  output: string,
+): Uint8Array {
+  const w = new ProtoWriter();
+  w.string(1, inputA);
+  w.string(1, inputB);
+  w.string(2, output);
+  w.string(3, name);
+  w.string(4, opType);
+  return w.finish();
+}
+
+function softmaxNode(
+  name: string,
+  input: string,
+  output: string,
+  axis: number,
+): Uint8Array {
+  const w = new ProtoWriter();
+  w.string(1, input);
+  w.string(2, output);
+  w.string(3, name);
+  w.string(4, 'Softmax');
+  w.bytes(5, intScalarAttr('axis', axis));
+  return w.finish();
+}
+
+export interface OnnxExportMeta {
+  classes?: string[];
+  runId?: string;
+  created?: string;
+}
+
+function onnxMetaProps(kind: string, meta?: OnnxExportMeta): Record<string, string> {
+  const props: Record<string, string> = { 'dect.kind': kind };
+  if (meta?.classes) props['dect.classes'] = JSON.stringify(meta.classes);
+  if (meta?.runId) props['dect.run_id'] = meta.runId;
+  if (meta?.created) props['dect.created'] = meta.created;
+  return props;
+}
+
 /**
  * Build a valid ONNX ModelProto (ir_version 8, opset 13) for dect-nano.
  * Graph: images[1,3,72,128] → Conv(3→8,k3,s2,p1)+Relu → Conv(8→16)+Relu
  *        → Conv(16→32)+Relu → Conv(32→5+C,k1) → out[1,5+C,9,16].
  */
-export function buildDectOnnx(weights: Float64Array, nClasses: number): Uint8Array {
+export function buildDectOnnx(
+  weights: Float64Array,
+  nClasses: number,
+  meta?: OnnxExportMeta,
+): Uint8Array {
   if (!Number.isInteger(nClasses) || nClasses < 1) {
     throw new Error(`buildDectOnnx: invalid nClasses ${nClasses}`);
   }
@@ -255,5 +329,74 @@ export function buildDectOnnx(weights: Float64Array, nClasses: number): Uint8Arr
     opset.uint(2, 13);
   });
   model.bytes(7, graph.finish());
+  addMetaProps(model, onnxMetaProps('dect-nano', meta));
+  return model.finish();
+}
+
+/**
+ * Build an ONNX ModelProto (ir_version 8, opset 13) for the SSDLite head.
+ * The head is a softmax linear classifier over 8×8 RGB patch features
+ * (192 floats in 0..1): features[N,192] → MatMul → Add → logits[N,C+1]
+ * → Softmax(axis=1) → probs[N,C+1]. Row C is the background class.
+ * It does not include SSDLite's proposal backbone: boxes must come from
+ * SSDLite (or another proposal source) and be featurized with the same
+ * patch sampler described in the export README.
+ */
+export function buildHeadOnnx(
+  weights: Float64Array,
+  nClasses: number,
+  meta?: OnnxExportMeta,
+): Uint8Array {
+  if (!Number.isInteger(nClasses) || nClasses < 1) {
+    throw new Error(`buildHeadOnnx: invalid nClasses ${nClasses}`);
+  }
+  const nOut = nClasses + 1;
+  const stride = HEAD_ONNX_FEAT + 1;
+  const expected = nOut * stride;
+  if (weights.length !== expected) {
+    throw new Error(
+      `buildHeadOnnx: expected ${expected} weights for ${nClasses} classes, got ${weights.length}`,
+    );
+  }
+
+  const weightT = new Float32Array(HEAD_ONNX_FEAT * nOut);
+  const bias = new Float32Array(nOut);
+  for (let o = 0; o < nOut; o++) {
+    const row = o * stride;
+    bias[o] = weights[row + HEAD_ONNX_FEAT] ?? 0;
+    for (let i = 0; i < HEAD_ONNX_FEAT; i++) {
+      weightT[i * nOut + o] = weights[row + i] ?? 0;
+    }
+  }
+
+  const initializers: Uint8Array[] = [
+    tensorProto('classifier.weight', [HEAD_ONNX_FEAT, nOut], weightT),
+    tensorProto('classifier.bias', [nOut], bias),
+  ];
+
+  const nodes: Uint8Array[] = [
+    binaryNode('MatMul', 'classifier_matmul', HEAD_ONNX_INPUT, 'classifier.weight', 'matmul_out'),
+    binaryNode('Add', 'classifier_add', 'matmul_out', 'classifier.bias', HEAD_ONNX_LOGITS),
+    softmaxNode('classifier_softmax', HEAD_ONNX_LOGITS, HEAD_ONNX_PROBS, 1),
+  ];
+
+  const graph = new ProtoWriter();
+  for (const node of nodes) graph.bytes(1, node);
+  graph.string(2, 'ssdlite-head');
+  for (const init of initializers) graph.bytes(5, init);
+  graph.bytes(11, valueInfo(HEAD_ONNX_INPUT, ['N', HEAD_ONNX_FEAT]));
+  graph.bytes(12, valueInfo(HEAD_ONNX_LOGITS, ['N', nOut]));
+  graph.bytes(12, valueInfo(HEAD_ONNX_PROBS, ['N', nOut]));
+
+  const model = new ProtoWriter();
+  model.uint(1, 8); // ir_version
+  model.string(2, 'dect'); // producer_name
+  model.string(3, '1.0'); // producer_version
+  model.message(8, (opset) => {
+    opset.string(1, '');
+    opset.uint(2, 13);
+  });
+  model.bytes(7, graph.finish());
+  addMetaProps(model, onnxMetaProps('ssdlite-head', meta));
   return model.finish();
 }
