@@ -24,7 +24,7 @@ import { boxFeatures, classifyProposals, dedupeProposals, trainHead } from './he
 import { classNamesFromText, parseCocoJson, parseDectJson, parseYoloLabels } from './import';
 import { imageToRgb, loadImageFromFile, loadImageFromUrl } from './image';
 import { buildDectOnnx } from './onnx';
-import { createBaseRunner, createCustomRunner, detectCustom } from './ort';
+import { createBaseRunner, createCustomRunner, detectCustom, providerLabel } from './ort';
 import { splitTrainVal, trainModel } from './train';
 import { decodeWeightsB64, encodeWeightsB64 } from './wasm';
 import { createYoloRunner } from './yolo';
@@ -280,7 +280,10 @@ function showTab(name: TabName): void {
   views.dataset.hidden = name !== 'dataset';
   views.train.hidden = name !== 'train';
   if (name === 'train') renderTrainStats();
-  if (name === 'detect') syncDetectButtons();
+  if (name === 'detect') {
+    syncDetectButtons();
+    scheduleDetectWarmup();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1390,6 +1393,40 @@ async function ensureYoloRunner(): Promise<YoloRunner> {
   }
 }
 
+let warmupTimer: number | null = null;
+
+/**
+ * Build the session for the selected base detector while the UI is idle, so
+ * the multi-second WASM session create (and WebGPU session create) happens
+ * before the first Detect click instead of stalling it.
+ */
+function scheduleDetectWarmup(delay = 150): void {
+  if (warmupTimer !== null) return;
+  warmupTimer = window.setTimeout(() => {
+    warmupTimer = null;
+    void warmDetectRunners();
+  }, delay);
+}
+
+/** Build both base sessions in the background, selected mode first. */
+async function warmDetectRunners(): Promise<void> {
+  const mode = currentMode();
+  const yoloSelected = mode === 'base-yolo';
+  try {
+    if (yoloSelected) {
+      await ensureYoloRunner();
+      await ensureBaseRunner();
+    } else {
+      if (mode === 'base-ssdlite' || (state.model && modelKind(state.model) === 'ssdlite-head')) {
+        await ensureBaseRunner();
+      }
+      await ensureYoloRunner();
+    }
+  } catch {
+    // Warm-up is best-effort; a real detect reports any error.
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Detect: run + results
 // ---------------------------------------------------------------------------
@@ -1531,7 +1568,9 @@ async function runDetect(): Promise<void> {
         'aria-label',
         `Detection preview of ${sourceLabel(detectSource)} · ${plural(detections.length, 'detection')}`,
       );
-      detectLatency.textContent = `${fmtNum(ms)} ms · custom ${kind === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano'} · ${plural(detections.length, 'detection')}`;
+      const customProvider =
+        kind === 'ssdlite-head' && baseRunner ? ` · ${providerLabel(baseRunner.backend)}` : '';
+      detectLatency.textContent = `${fmtNum(ms)} ms · custom ${kind === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano'}${customProvider} · ${plural(detections.length, 'detection')}`;
       detectStatus.textContent = `done in ${fmtNum(ms)} ms`;
     } else if (mode === 'base-yolo') {
       if (yoloRunner === null) {
@@ -1551,7 +1590,7 @@ async function runDetect(): Promise<void> {
         'aria-label',
         `Detection preview of ${sourceLabel(detectSource)} · ${plural(detections.length, 'detection')}`,
       );
-      detectLatency.textContent = `${fmtNum(ms)} ms · LibreYOLO26 (COCO) · ${plural(detections.length, 'detection')}`;
+      detectLatency.textContent = `${fmtNum(ms)} ms · LibreYOLO26 (COCO) · ${providerLabel(runner.backend)} · ${plural(detections.length, 'detection')}`;
       detectStatus.textContent = `done in ${fmtNum(ms)} ms`;
     } else {
       if (baseRunner === null) {
@@ -1572,7 +1611,7 @@ async function runDetect(): Promise<void> {
         'aria-label',
         `Detection preview of ${sourceLabel(detectSource)} · ${plural(kept.length, 'detection')}`,
       );
-      detectLatency.textContent = `${fmtNum(ms)} ms · SSDLite (COCO) · ${plural(kept.length, 'detection')}`;
+      detectLatency.textContent = `${fmtNum(ms)} ms · SSDLite (COCO) · ${providerLabel(runner.backend)} · ${plural(kept.length, 'detection')}`;
       detectStatus.textContent = `done in ${fmtNum(ms)} ms`;
     }
   } catch (e) {
@@ -2971,6 +3010,7 @@ function wireEvents(): void {
   // ---- Detect ----
   detectModeSelect.addEventListener('change', () => {
     syncDetectButtons();
+    scheduleDetectWarmup();
     if (detectImg) void runDetect();
   });
 
@@ -3197,6 +3237,8 @@ async function boot(): Promise<void> {
         showBanner(`Custom model load failed: ${msg}`);
       });
   }
+
+  scheduleDetectWarmup();
 }
 
 wireEvents();
