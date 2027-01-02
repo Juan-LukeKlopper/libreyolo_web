@@ -2251,6 +2251,37 @@ input[type='range']::-moz-range-thumb {
   outline-offset: 2px;
 }
 
+.model-experimental {
+  border: 2px dashed var(--ink-soft);
+  background: var(--paper);
+}
+
+.model-experimental summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  cursor: pointer;
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.model-experimental summary:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.model-experimental[open] summary {
+  border-bottom: 2px dashed var(--ink-soft);
+}
+
+.model-experimental .model-option {
+  margin: 8px;
+}
+
 /* ---------------------------------------------- chart toolbar + readout */
 
 .chart-toolbar {

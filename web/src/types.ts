@@ -16,7 +16,7 @@ export interface DatasetImage {
   boxes: Box[];
 }
 
-export type ModelKind = 'dect-nano' | 'ssdlite-head';
+export type ModelKind = 'libreyolo-head' | 'ssdlite-head' | 'dect-nano';
 
 export interface ModelSummary {
   kind?: ModelKind;

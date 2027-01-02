@@ -240,7 +240,9 @@ select and a red-outlined `Delete box`; coordinates print in monospace under the
 chips, and `Edit` / `Delete` buttons at 44px. The classes block sits below the images and uses
 44px chips with a dedicated delete target.
 
-**Train.** Five stat cells (condensed values over uppercase labels), four parameter fields in
+**Train.** The model picker lists LibreYOLO + trained head (default) and SSDLite + trained head;
+the experimental from-scratch dect-nano option sits in a collapsed dashed `<details>` summary so
+the default path stays two taps away. Five stat cells (condensed values over uppercase labels), four parameter fields in
 a 2-column grid, a full-width orange `Train model` button, a hazard-free orange progress bar,
 a light loss chart (orange training, blue validation) and a hi-vis success card.
 

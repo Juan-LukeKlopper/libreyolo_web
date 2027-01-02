@@ -2,14 +2,20 @@ import { describe, expect, it } from 'vitest';
 import {
   HEAD_FEAT,
   boxFeatures,
+  buildHeadSamples,
   classifyProposals,
   dedupeProposals,
+  detectionsToProposals,
   headProbs,
+  headProposalSource,
   headWeightCount,
+  isHeadKind,
+  modelKindLabel,
   nmsPerClass,
+  normalizeModelKind,
   trainHead,
 } from './head';
-import type { HeadSample } from './head';
+import type { HeadSample, Proposal, RgbImage } from './head';
 
 function argmax(probs: Float32Array): number {
   let best = 0;
@@ -162,7 +168,7 @@ describe('proposals + head', () => {
     expect(dets.map((d) => d.cls).sort()).toEqual([0, 1]);
   });
 
-  it('dedupes identical SSDLite proposals across labels', () => {
+  it('dedupes identical proposals across labels', () => {
     const props = dedupeProposals([
       { score: 0.8, box: [0.1, 0.1, 0.6, 0.6] },
       { score: 0.7, box: [0.1, 0.1, 0.6, 0.6] },
@@ -170,5 +176,139 @@ describe('proposals + head', () => {
     ]);
     expect(props).toHaveLength(2);
     expect(props[0]?.score).toBe(0.8);
+  });
+});
+
+function solidRgb(w: number, h: number, rgb: [number, number, number]): RgbImage {
+  const data = new Uint8ClampedArray(w * h * 3);
+  for (let i = 0; i < data.length; i += 3) {
+    data[i] = rgb[0];
+    data[i + 1] = rgb[1];
+    data[i + 2] = rgb[2];
+  }
+  return { data, w, h };
+}
+
+describe('head model kinds', () => {
+  it('labels each kind and picks its proposal source', () => {
+    expect(isHeadKind('libreyolo-head')).toBe(true);
+    expect(isHeadKind('ssdlite-head')).toBe(true);
+    expect(isHeadKind('dect-nano')).toBe(false);
+    expect(modelKindLabel('libreyolo-head')).toBe('LibreYOLO head');
+    expect(modelKindLabel('ssdlite-head')).toBe('SSDLite head');
+    expect(modelKindLabel('dect-nano')).toBe('dect-nano');
+    expect(normalizeModelKind('libreyolo-head')).toBe('libreyolo-head');
+    expect(normalizeModelKind(undefined)).toBe('dect-nano');
+    expect(headProposalSource('libreyolo-head')).toBe('libreyolo');
+    expect(headProposalSource('ssdlite-head')).toBe('ssdlite');
+  });
+
+  it('turns base detections into proposals', () => {
+    const props = detectionsToProposals([
+      { score: 0.7, classId: 3, label: 'car', box: [0.1, 0.2, 0.3, 0.4] },
+    ]);
+    expect(props).toEqual([{ score: 0.7, box: [0.1, 0.2, 0.3, 0.4] }]);
+  });
+});
+
+describe('buildHeadSamples', () => {
+  it('turns ground-truth boxes into class patches and low-overlap proposals into background', () => {
+    const rgb = solidRgb(100, 100, [10, 20, 30]);
+    const samples = buildHeadSamples({
+      rgb,
+      boxes: [{ cls: 0, x1: 10, y1: 10, x2: 50, y2: 50 }],
+      proposals: [
+        { score: 0.9, box: [0.1, 0.1, 0.5, 0.5] },
+        { score: 0.8, box: [0.6, 0.6, 0.9, 0.9] },
+        { score: 0.7, box: [0.0, 0.0, 0.01, 0.01] },
+        { score: 0.6, box: [0.55, 0.55, 0.95, 0.95] },
+      ],
+      nClasses: 2,
+      imageId: 'img-1',
+      val: true,
+    });
+    expect(samples.map((s) => s.y)).toEqual([0, 2, 2]);
+    expect(samples.every((s) => s.val && s.imageId === 'img-1')).toBe(true);
+    expect(samples[0]?.x).toHaveLength(HEAD_FEAT);
+  });
+
+  it('caps background patches and skips invalid ground-truth classes', () => {
+    const rgb = solidRgb(100, 100, [10, 20, 30]);
+    const samples = buildHeadSamples({
+      rgb,
+      boxes: [{ cls: 5, x1: 0, y1: 0, x2: 10, y2: 10 }],
+      proposals: [
+        { score: 0.9, box: [0.5, 0.5, 0.9, 0.9] },
+        { score: 0.8, box: [0.1, 0.1, 0.4, 0.4] },
+      ],
+      nClasses: 1,
+      imageId: 'img-2',
+      val: false,
+      maxBackground: 1,
+    });
+    expect(samples).toHaveLength(1);
+    expect(samples[0]?.y).toBe(1);
+  });
+});
+
+describe('libreyolo-head path', () => {
+  it('trains a head over proposals and classifies them', async () => {
+    const w = 60;
+    const h = 24;
+    const data = new Uint8ClampedArray(w * h * 3);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 3;
+        if (x < 20) {
+          data[i] = 255;
+          data[i + 1] = 0;
+          data[i + 2] = 0;
+        } else if (x < 40) {
+          data[i] = 0;
+          data[i + 1] = 0;
+          data[i + 2] = 255;
+        } else {
+          data[i] = 0;
+          data[i + 1] = 255;
+          data[i + 2] = 0;
+        }
+      }
+    }
+    const rgb: RgbImage = { data, w, h };
+    const boxes = [
+      { cls: 0, x1: 0, y1: 0, x2: 20, y2: h },
+      { cls: 1, x1: 20, y1: 0, x2: 40, y2: h },
+    ];
+    const proposals: Proposal[] = [
+      { score: 0.9, box: [0, 0, 1, 20 / w] },
+      { score: 0.8, box: [0, 20 / w, 1, 40 / w] },
+      { score: 0.7, box: [0, 40 / w, 1, 1] },
+    ];
+    const samples: HeadSample[] = [];
+    for (let i = 0; i < 4; i++) {
+      samples.push(
+        ...buildHeadSamples({
+          rgb,
+          boxes,
+          proposals,
+          nClasses: 2,
+          imageId: `img-${i}`,
+          val: i === 0,
+        }),
+      );
+    }
+    const res = await trainHead({
+      samples,
+      nClasses: 2,
+      params: { epochs: 80, lr: 0.1, batch: 3, seed: 3 },
+    });
+    const red = classifyProposals(rgb, [proposals[0]!], res.weights, 2, 0.3);
+    expect(red).toHaveLength(1);
+    expect(red[0]?.cls).toBe(0);
+    const blue = classifyProposals(rgb, [proposals[1]!], res.weights, 2, 0.3);
+    expect(blue).toHaveLength(1);
+    expect(blue[0]?.cls).toBe(1);
+    const background = classifyProposals(rgb, [proposals[2]!], res.weights, 2, 0.3);
+    expect(background).toHaveLength(0);
   });
 });

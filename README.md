@@ -30,16 +30,21 @@ included Node server. The only network requests are for the assets the app itsel
   first box with no classes defined creates a class named `object`). Auto-saves every edit.
 - **Annotated dataset import**: YOLO `.txt` labels + images (+ optional `classes.txt` /
   `obj.names`), COCO JSON + images, or a dect `dataset.json` export. Classes merge by name.
-- **In-browser training**: `dect-nano`, a tiny 128×72 grid detector (~6.2k parameters) trained
-  by a zero-dependency Rust WASM kernel (Adam, seeded shuffle, deterministic train/val split).
-- **SSDLite + trained head**: an alternative training mode: frozen SSDLite proposes boxes and
-  a small softmax head over 8×8 RGB patches trains in JS. Recall is bounded by the proposals.
+- **In-browser training (default)**: **LibreYOLO + trained head**: frozen LibreYOLO26 proposes
+  boxes and a small softmax head over 8×8 RGB patches trains in JS on your annotated boxes plus
+  background proposals. Recall is bounded by the proposals. **SSDLite + trained head** is the
+  same head approach over frozen SSDLite proposals.
+- **Experimental: dect-nano**: a tiny 128×72 grid detector (~6.2k parameters) trained from
+  scratch by a zero-dependency Rust WASM kernel, tucked under a collapsed "Experimental" section
+  in Train.
 - **Live loss chart + run history**: train/val curves per epoch, best-point marker, previous
   runs overlaid on the chart, and a persistent run list (up to 12 runs) you can inspect or
   reload onto Detect.
 - **Base vs custom compare**: run both detectors on the same new image.
 - **Latency benchmark**: ×10 timing runs with mean / p50 / p95 / fps.
-- **Model export**: download the trained `dect-nano` weights as a self-contained `custom.onnx`.
+- **Model export**: download the experimental `dect-nano` weights as a self-contained
+  `custom.onnx`; trained heads (LibreYOLO / SSDLite) ship inside `model.json` with their
+  class/layer metadata.
 - **Bundled sample data**: 10 sample photos and a ready-to-train synthetic dataset
   (`field-marks`: 16 scenes, 3 classes, 38 boxes, plus 2 holdout scenes).
 - **Static or local-server mode**: the same build works on a static host (IndexedDB storage)
@@ -147,8 +152,9 @@ enable threaded WASM (the app falls back to single-threaded WASM without them).
 | --- | --- | --- |
 | **LibreYOLO26-M (COCO)** | base, default | 80 COCO classes, ONNX (~48 MB), 640 letterbox pre/post-process, NMS in `web/src/yolo.ts` |
 | **SSDLite MobileNet v2 (COCO)** | base | 90-class COCO graph via ONNX Runtime Web (~20 MB), also used as proposal source for head training |
-| **dect-nano** (`Custom model · dect-nano`) | custom, trained in WASM | 128×72 RGB input, 3 conv + 1×1 head on a 16×9 grid, `6032 + 33·(5+C)` weights (~6.2k at 2 classes), 1–64 classes; exports `custom.onnx` |
-| **SSDLite + trained head** (`Custom model · SSDLite head`) | custom, trained in JS | frozen SSDLite proposals + softmax head over 8×8 RGB patches (192 features) per class + background; no ONNX export |
+| **LibreYOLO + trained head** (`Custom model · LibreYOLO head`) | custom, default, trained in JS | frozen LibreYOLO26 proposals + softmax head over 8×8 RGB patches (192 features) per class + background; no ONNX export |
+| **SSDLite + trained head** (`Custom model · SSDLite head`) | custom, alternative, trained in JS | frozen SSDLite proposals + softmax head over 8×8 RGB patches (192 features) per class + background; no ONNX export |
+| **dect-nano** (`Custom model · dect-nano`) | custom, experimental, trained in WASM | 128×72 RGB input, 3 conv + 1×1 head on a 16×9 grid, `6032 + 33·(5+C)` weights (~6.2k at 2 classes), 1–64 classes; exports `custom.onnx` |
 
 Base detectors always work with no training and are the default selection on every load. A
 trained custom model appears as a manual choice in the detector select.
@@ -184,7 +190,7 @@ web/                     Vite + TypeScript app
                          image.ts (resize), detection.ts (decode/NMS/draw),
                          yolo.ts (LibreYOLO26), ort.ts (ORT runners),
                          wasm.ts (kernel bindings), train.ts (dect-nano loop),
-                         head.ts (SSDLite head), import.ts (dataset importers),
+                         head.ts (trained head over LibreYOLO/SSDLite proposals), import.ts (dataset importers),
                          api.ts (server vs IndexedDB storage), onnx.ts,
                          device.ts, benchmark.ts, types.ts, styles.css, *.test.ts
   public/                static assets: models/, vendor/ (onnxruntime-web),

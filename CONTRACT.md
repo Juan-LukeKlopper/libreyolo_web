@@ -143,9 +143,11 @@ headers, cache-control). Add:
 - static: `files/datasets/<name>/<file>` → `SAMPLES_DIR/datasets/<name>/<file>` (holdout images).
 - `GET /api/model` → full model.json (with `weights_b64`, standard base64 of LE f64 bytes).
 - `POST /api/model` body = full model.json → validate `Buffer.from(weights_b64,'base64').length == weight_count*8` → write `STATE_DIR/model.json` → `{"ok":true}`.
-  Optional `kind`: `"dect-nano"` (default) with `weight_count = 6032 + 33·(5+C)`, or
-  `"ssdlite-head"` with `weight_count = (C+1)·193` (8×8 RGB patch descriptor + bias per row, one
-  row per class plus background). `run_id` may link a model to a run record.
+  Optional `kind`: `"dect-nano"` (experimental from-scratch detector) with
+  `weight_count = 6032 + 33·(5+C)`, `"ssdlite-head"`, or `"libreyolo-head"` (default trained
+  head; frozen LibreYOLO26 proposals), both heads with `weight_count = (C+1)·193` (8×8 RGB patch
+  descriptor + bias per row, one row per class plus background). `run_id` may link a model to a
+  run record.
 - `DELETE /api/model` → delete model.json → `{"ok":true}`.
 - `GET /api/runs` → `{"items":[RunRecord…]}` from `STATE_DIR/runs.json` (empty array when absent).
 - `PUT /api/runs` body `{items:[RunRecord…]}` (≤50, each `{id, kind, created, classes, epochs, lr,
@@ -176,7 +178,7 @@ headers, cache-control). Add:
 ```ts
 export interface Box { cls: number; x1: number; y1: number; x2: number; y2: number; }
 export interface DatasetImage { id: string; name: string; file: string; w: number; h: number; boxes: Box[]; }
-export type ModelKind = 'dect-nano' | 'ssdlite-head';
+export type ModelKind = 'libreyolo-head' | 'ssdlite-head' | 'dect-nano';
 export interface ModelSummary { kind?: ModelKind; run_id?: string; classes: string[]; n_classes: number; epochs: number; seed: number; lr: number; batch: number; weight_count: number; created: string; loss: number[]; val_loss: number[]; }
 export interface ModelFile extends ModelSummary { weights_b64: string; }
 export interface RunRecord { id: string; kind: ModelKind; created: string; classes: string[]; epochs: number; lr: number; batch: number; seed: number; loss: number[]; val_loss: number[]; best_epoch: number; best_metric: 'val_loss' | 'loss'; best_value: number; model: ModelFile; }
@@ -288,17 +290,28 @@ export function openEditor(canvas: HTMLCanvasElement, img: HTMLImageElement, ini
 
 ## 4. Additions in round 8
 
-`head.ts`: SSDLite head math (mirrored by `server.js` `headWeightCount`):
+`head.ts`: trained-head math over frozen proposals (mirrored by `server.js` `headWeightCount`):
 ```ts
 export const HEAD_FEAT = 192;            // 8×8 RGB patch, 0..1
+export const LIBREYOLO_HEAD_KIND = 'libreyolo-head';
+export const SSDLITE_HEAD_KIND = 'ssdlite-head';
+export function isHeadKind(kind: ModelKind): kind is HeadKind;
+export function normalizeModelKind(kind: unknown): ModelKind;  // unknown -> 'dect-nano'
+export function modelKindLabel(kind: ModelKind): string;       // 'LibreYOLO head' | 'SSDLite head' | 'dect-nano'
+export function headProposalSource(kind: HeadKind): 'libreyolo' | 'ssdlite';
 export function headWeightCount(nClasses: number): number; // (nClasses + 1) * 193
 export function boxFeatures(rgb, x1, y1, x2, y2): Float32Array;
 export function headProbs(weights, nOut, feat, probs): void;   // softmax, last row = background
 export function trainHead({samples, nClasses, params, onProgress, shouldCancel}): Promise<{weights, loss, valLoss}>;
 export function dedupeProposals(props, iouThreshold?, max?): Proposal[];
+export function detectionsToProposals(dets: BaseDetection[]): Proposal[];
+export function buildHeadSamples({rgb, boxes, proposals, nClasses, imageId, val, maxBackground?, bgIou?, minPatchPx?}): HeadSample[];
 export function nmsPerClass(dets, iouThreshold?): Detection[];
 export function classifyProposals(rgb, proposals, weights, nClasses, conf): Detection[];
 ```
+The proposal source is configurable: `libreyolo-head` trains and detects over frozen
+LibreYOLO26 proposals, `ssdlite-head` over frozen SSDLite proposals; both feed
+`buildHeadSamples` and ship inside `model.json` (no ONNX export).
 
 `import.ts`: annotation import parsers (pure, unit-tested):
 ```ts

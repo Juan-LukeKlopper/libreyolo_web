@@ -367,7 +367,12 @@ async function readDataset() {
 
 function pickModelSummary(m) {
   return {
-    kind: m.kind === 'ssdlite-head' ? 'ssdlite-head' : 'dect-nano',
+    kind:
+      m.kind === 'libreyolo-head'
+        ? 'libreyolo-head'
+        : m.kind === 'ssdlite-head'
+          ? 'ssdlite-head'
+          : 'dect-nano',
     run_id: typeof m.run_id === 'string' ? m.run_id : undefined,
     classes: m.classes,
     n_classes: m.n_classes,
@@ -498,10 +503,13 @@ function validateModel(body) {
     throw httpError(400, 'n_classes must be an integer in 1..64');
   }
   const kind = body.kind === undefined ? 'dect-nano' : body.kind;
-  if (kind !== 'dect-nano' && kind !== 'ssdlite-head') {
-    throw httpError(400, "kind must be 'dect-nano' or 'ssdlite-head'");
+  if (kind !== 'dect-nano' && kind !== 'ssdlite-head' && kind !== 'libreyolo-head') {
+    throw httpError(400, "kind must be 'dect-nano', 'ssdlite-head' or 'libreyolo-head'");
   }
-  const expectedWeightCount = kind === 'ssdlite-head' ? headWeightCount(nClasses) : weightCount(nClasses);
+  const expectedWeightCount =
+    kind === 'ssdlite-head' || kind === 'libreyolo-head'
+      ? headWeightCount(nClasses)
+      : weightCount(nClasses);
   if (!Number.isInteger(body.weight_count) || body.weight_count !== expectedWeightCount) {
     throw httpError(
       400,

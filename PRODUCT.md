@@ -34,9 +34,12 @@ dataset, model) so a phone and a desktop see the same dataset. Sample photos liv
 
 - Base detectors work immediately with no training: LibreYOLO26m (COCO, 80 classes) exported to
   ONNX is the default, with SSDLite MobileNet v2 (COCO) as an alternative.
-- Custom model: `dect-nano`, a tiny grid detector (128x72 input, 6.2k params) trained in-browser
-  by the WASM kernel (Adam, xorshift32, deterministic split). Classes are user-defined (up to 64);
-  drawing the first box with no classes defined creates a class named `object`.
+- Custom model, default: a trained head over frozen LibreYOLO26 proposals (SSDLite is the
+  alternative proposal source): a small softmax classifier over 8×8 RGB patches trained in JS
+  on annotated boxes plus background proposals. Experimental: `dect-nano`, a tiny grid detector
+  (128x72 input, 6.2k params) trained from scratch in-browser by the WASM kernel.
+- Classes are user-defined (up to 64); drawing the first box with no classes defined creates a
+  class named `object`.
 - Detect defaults to a base detector on every load; a trained custom model is a manual choice in
   the detector select.
 - Works on desktop and touch devices: the annotation editor supports mouse, pen and touch.

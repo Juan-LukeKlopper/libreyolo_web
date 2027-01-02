@@ -523,12 +523,19 @@
             <fieldset class="model-picker">
               <legend class="field-label">Model to train</legend>
               <label class="model-option">
-                <input type="radio" name="train-model" id="train-model-dect" value="dect-nano" checked />
+                <input
+                  type="radio"
+                  name="train-model"
+                  id="train-model-libreyolo"
+                  value="libreyolo-head"
+                  checked
+                />
                 <span class="model-option-body">
-                  <span class="model-option-name">dect-nano</span>
+                  <span class="model-option-name">LibreYOLO + trained head</span>
                   <span class="model-option-desc">
-                    Tiny detector trained from scratch in WASM. Fast, fully offline, and exportable as
-                    custom.onnx.
+                    Default. Keeps LibreYOLO26's frozen COCO backbone and its boxes, and trains a
+                    small classifier on your annotated boxes. On Detect it labels the regions
+                    LibreYOLO26 proposes, so it can only find what it proposes.
                   </span>
                 </span>
               </label>
@@ -543,10 +550,24 @@
                   </span>
                 </span>
               </label>
+              <details class="model-experimental">
+                <summary>Experimental: train from scratch (dect-nano)</summary>
+                <label class="model-option">
+                  <input type="radio" name="train-model" id="train-model-dect" value="dect-nano" />
+                  <span class="model-option-body">
+                    <span class="model-option-name">dect-nano (experimental)</span>
+                    <span class="model-option-desc">
+                      Tiny detector trained from scratch in WASM. Fast and fully offline, but weaker
+                      than a trained head and exportable as custom.onnx.
+                    </span>
+                  </span>
+                </label>
+              </details>
             </fieldset>
             <p class="note" id="train-model-note">
-              dect-nano trains a 6,296-weight grid detector with the Rust/WASM kernel; weights are
-              saved as model.json after training.
+              Default: LibreYOLO26 proposes boxes on every image, then a small softmax head trains on
+              your annotated patches plus background proposals. On Detect it labels the boxes
+              LibreYOLO26 proposes with your classes.
             </p>
 
             <div class="config-fields train-fields">
@@ -693,7 +714,7 @@
               </details>
             </section>
 
-            <div class="train-log" id="train-log" aria-label="Training log"></div>
+            <div class="train-log" id="train-log" aria-label="Training log" tabindex="0"></div>
 
             <p class="train-error" id="train-error" role="alert" hidden></p>
 
