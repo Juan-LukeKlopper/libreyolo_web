@@ -20,7 +20,17 @@ import {
 import { benchmark } from './benchmark';
 import { classChipColors, drawBaseDetections, drawBoxes } from './detection';
 import { crossOriginIsolated, sabSupported, simdSupported } from './device';
-import { boxFeatures, classifyProposals, dedupeProposals, trainHead } from './head';
+import {
+  buildHeadSamples,
+  classifyProposals,
+  dedupeProposals,
+  detectionsToProposals,
+  headProposalSource,
+  isHeadKind,
+  modelKindLabel,
+  normalizeModelKind,
+  trainHead,
+} from './head';
 import { classNamesFromText, parseCocoJson, parseDectJson, parseYoloLabels } from './import';
 import { imageToRgb, loadImageFromFile, loadImageFromUrl } from './image';
 import { buildDectOnnx } from './onnx';
@@ -244,6 +254,7 @@ const trainLoadSampleBtn = byId<HTMLButtonElement>('train-load-sample');
 const trainCompareBtn = byId<HTMLButtonElement>('train-compare');
 const trainModelDect = byId<HTMLInputElement>('train-model-dect');
 const trainModelSsdlite = byId<HTMLInputElement>('train-model-ssdlite');
+const trainModelLibre = byId<HTMLInputElement>('train-model-libreyolo');
 const trainModelNote = byId<HTMLParagraphElement>('train-model-note');
 const chartShowHistoryInput = byId<HTMLInputElement>('chart-show-history');
 const chartReadout = byId<HTMLParagraphElement>('chart-readout');
@@ -299,7 +310,7 @@ function renderModelBadge(): void {
   const model = state.model;
   if (model) {
     const n = typeof model.n_classes === 'number' ? model.n_classes : model.classes.length;
-    const kindLabel = modelKind(model) === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano';
+    const kindLabel = modelKindLabel(modelKind(model));
     modelBadge.textContent = `Custom model: ${n} classes · ${model.epochs} epochs · ${kindLabel}`;
     modelBadge.className = 'badge ok';
     modelBadge.title = `created ${model.created} · seed ${model.seed} · lr ${model.lr} · batch ${model.batch} · weights ${model.weight_count}`;
@@ -580,7 +591,7 @@ function handleAddClass(): void {
     return;
   }
   if (state.classes.length >= 64) {
-    showBanner('dect-nano supports at most 64 classes.');
+    showBanner('Custom models support at most 64 classes.');
     return;
   }
   if (state.classes.includes(name)) {
@@ -818,12 +829,24 @@ async function handleImportFiles(files: File[]): Promise<void> {
   }
 }
 
+function selectedTrainKind(): ModelKind {
+  if (trainModelLibre.checked) return 'libreyolo-head';
+  if (trainModelSsdlite.checked) return 'ssdlite-head';
+  return 'dect-nano';
+}
+
 function syncTrainModelNote(): void {
-  const kind: ModelKind = trainModelSsdlite.checked ? 'ssdlite-head' : 'dect-nano';
-  trainModelNote.textContent =
-    kind === 'ssdlite-head'
-      ? 'SSDLite + trained head: SSDLite proposes boxes on every image (a few seconds each), then a softmax head is trained on your annotated patches plus background proposals. On Detect it labels the boxes SSDLite proposes with your classes.'
-      : 'dect-nano trains a 6,296-weight grid detector with the Rust/WASM kernel; weights are saved as model.json after training.';
+  const kind = selectedTrainKind();
+  if (kind === 'libreyolo-head') {
+    trainModelNote.textContent =
+      'Default: LibreYOLO26 proposes boxes on every image, then a small softmax head trains on your annotated patches plus background proposals. On Detect it labels the boxes LibreYOLO26 proposes with your classes.';
+  } else if (kind === 'ssdlite-head') {
+    trainModelNote.textContent =
+      'SSDLite + trained head: SSDLite proposes boxes on every image (a few seconds each), then a softmax head is trained on your annotated patches plus background proposals. On Detect it labels the boxes SSDLite proposes with your classes.';
+  } else {
+    trainModelNote.textContent =
+      'Experimental: dect-nano trains a 6,296-weight grid detector from scratch with the Rust/WASM kernel; weights are saved as model.json after training.';
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1313,15 +1336,15 @@ async function ensureCustomRunner(): Promise<CustomRunner> {
 let headCache: { generation: number; weights: Float64Array; nClasses: number } | null = null;
 
 function modelKind(model: ModelSummary | ModelFile | null): ModelKind {
-  return model?.kind === 'ssdlite-head' ? 'ssdlite-head' : 'dect-nano';
+  return normalizeModelKind(model?.kind);
 }
 
 async function loadHead(): Promise<{ weights: Float64Array; nClasses: number }> {
   const generation = modelGeneration;
   if (headCache && headCache.generation === generation) return headCache;
   const modelFile = await getModel();
-  if (modelKind(modelFile) !== 'ssdlite-head') {
-    throw new Error('The saved model is not an SSDLite head.');
+  if (!isHeadKind(modelKind(modelFile))) {
+    throw new Error('The saved model is not a trained head.');
   }
   const weights = decodeWeightsB64(modelFile.weights_b64, modelFile.weight_count);
   if (generation !== modelGeneration) {
@@ -1332,28 +1355,35 @@ async function loadHead(): Promise<{ weights: Float64Array; nClasses: number }> 
   return cache;
 }
 
-/** SSDLite proposes boxes, the trained head labels each proposal with our classes. */
+const HEAD_PROPOSAL_CONF = 0.01;
+
+/** Frozen proposal backbone for a head kind: LibreYOLO26 or SSDLite boxes. */
+async function proposeForHead(kind: ModelKind, img: HTMLImageElement): Promise<Proposal[]> {
+  const source = headProposalSource(kind === 'ssdlite-head' ? 'ssdlite-head' : 'libreyolo-head');
+  if (source === 'libreyolo') {
+    const runner = await ensureYoloRunner();
+    return dedupeProposals(detectionsToProposals(await runner.detect(img, HEAD_PROPOSAL_CONF)));
+  }
+  const runner = await ensureBaseRunner();
+  return dedupeProposals(detectionsToProposals(await runner.detect(img)));
+}
+
+/** The proposal backbone proposes boxes, the trained head labels each proposal with our classes. */
 async function detectWithHead(img: HTMLImageElement, conf: number): Promise<Detection[]> {
   const model = state.model;
   if (!model) throw new Error('No custom model available.');
+  const kind = modelKind(model);
   const head = await loadHead();
-  const runner = await ensureBaseRunner();
-  const proposals = await runner.detect(img);
+  const proposals = await proposeForHead(kind, img);
   const { data, w, h } = imageToRgb(img);
-  return classifyProposals(
-    { data, w, h },
-    dedupeProposals(proposals.map((p) => ({ score: p.score, box: p.box }))),
-    head.weights,
-    head.nClasses,
-    conf,
-  );
+  return classifyProposals({ data, w, h }, proposals, head.weights, head.nClasses, conf);
 }
 
-/** Run the custom model whatever its kind (dect-nano ONNX run or SSDLite head). */
+/** Run the custom model whatever its kind (dect-nano ONNX run or a trained head). */
 async function runCustomDetect(img: HTMLImageElement, conf: number): Promise<Detection[]> {
   const model = state.model;
   if (!model) throw new Error('No custom model available.');
-  if (modelKind(model) === 'ssdlite-head') return detectWithHead(img, conf);
+  if (isHeadKind(modelKind(model))) return detectWithHead(img, conf);
   const runner = await ensureCustomRunner();
   return detectCustom(runner, img, model.n_classes, conf);
 }
@@ -1414,7 +1444,7 @@ function syncModeSelect(): void {
   for (const opt of Array.from(detectModeSelect.options)) {
     if (opt.value === 'custom') {
       opt.disabled = !hasModel;
-      opt.textContent = `Custom model · ${state.model && modelKind(state.model) === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano'}`;
+      opt.textContent = `Custom model · ${modelKindLabel(modelKind(state.model))}`;
     }
   }
   if (!hasModel && detectModeSelect.value === 'custom') {
@@ -1516,9 +1546,9 @@ async function runDetect(): Promise<void> {
       if (kind === 'dect-nano' && customRunner === null) {
         detectStatus.innerHTML =
           '<span class="spinner" aria-hidden="true"></span>loading custom model…';
-      } else if (kind === 'ssdlite-head') {
-        detectStatus.innerHTML =
-          '<span class="spinner" aria-hidden="true"></span>loading SSDLite + head…';
+      } else if (isHeadKind(kind)) {
+        const source = headProposalSource(kind) === 'libreyolo' ? 'LibreYOLO26' : 'SSDLite';
+        detectStatus.innerHTML = `<span class="spinner" aria-hidden="true"></span>loading ${source} + head…`;
       }
       const detections = await runCustomDetect(img, conf);
       const ms = performance.now() - started;
@@ -1531,7 +1561,7 @@ async function runDetect(): Promise<void> {
         'aria-label',
         `Detection preview of ${sourceLabel(detectSource)} · ${plural(detections.length, 'detection')}`,
       );
-      detectLatency.textContent = `${fmtNum(ms)} ms · custom ${kind === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano'} · ${plural(detections.length, 'detection')}`;
+      detectLatency.textContent = `${fmtNum(ms)} ms · custom ${modelKindLabel(kind)} · ${plural(detections.length, 'detection')}`;
       detectStatus.textContent = `done in ${fmtNum(ms)} ms`;
     } else if (mode === 'base-yolo') {
       if (yoloRunner === null) {
@@ -1613,10 +1643,9 @@ async function runDetectBenchmark(): Promise<void> {
     if (mode === 'custom') {
       if (!model) return;
       const kind = modelKind(model);
-      const stats =
-        kind === 'ssdlite-head'
-          ? await benchmark(() => detectWithHead(img, conf), 3)
-          : await benchmark(() => runCustomDetect(img, conf), 10);
+      const stats = isHeadKind(kind)
+        ? await benchmark(() => detectWithHead(img, conf), 3)
+        : await benchmark(() => runCustomDetect(img, conf), 10);
       detectBenchResult.textContent = formatLatencyStats(stats);
     } else if (mode === 'base-yolo') {
       const runner = await ensureYoloRunner();
@@ -1738,7 +1767,7 @@ async function runCompare(): Promise<void> {
     drawBaseDetections(compareBaseCanvas, img, baseDets, conf);
     drawBoxes(compareCustomCanvas, img, customDets, state.classes);
     compareBaseCap.textContent = `LibreYOLO26 (base) · ${plural(baseDets.length, 'detection')}`;
-    compareCustomCap.textContent = `Your model · ${plural(customDets.length, 'detection')}`;
+    compareCustomCap.textContent = `Your model (${modelKindLabel(modelKind(state.model))}) · ${plural(customDets.length, 'detection')}`;
     const baseNames = baseDets
       .slice(0, 6)
       .map((d) => d.label)
@@ -1820,7 +1849,7 @@ function updateTrainControls(): void {
   trainDeleteModelBtn.hidden = state.model === null;
   trainDeleteModelBtn.disabled = trainRunning || state.model === null;
   trainDownloadOnnxBtn.disabled =
-    trainRunning || state.model === null || modelKind(state.model) === 'ssdlite-head';
+    trainRunning || state.model === null || isHeadKind(modelKind(state.model));
   renderHandoff();
 
   trainLoadSampleBtn.hidden = trainRunning || (!noClasses && !noBoxes);
@@ -2219,7 +2248,7 @@ function updateChartReadout(): void {
   const rec = series.record;
   if (rec) {
     parts.push(`lr ${rec.lr}`, `batch ${rec.batch}`, `seed ${rec.seed}`);
-    parts.push(rec.kind === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano');
+    parts.push(modelKindLabel(normalizeModelKind(rec.kind)));
   }
   chartReadout.textContent = parts.join(' · ');
 }
@@ -2354,7 +2383,7 @@ async function reconcileRuns(): Promise<void> {
   if (rid && runs.some((r) => r.id === rid)) return;
   try {
     const full = await getModel();
-    if (modelKind(full) === 'ssdlite-head' && (!Array.isArray(full.loss) || full.loss.length === 0)) {
+    if (isHeadKind(modelKind(full)) && (!Array.isArray(full.loss) || full.loss.length === 0)) {
       return;
     }
     const id = rid ?? `r-${(full.created || new Date().toISOString()).replace(/[^0-9a-z]/gi, '').slice(0, 14)}`;
@@ -2399,7 +2428,7 @@ function renderRunDetail(): void {
     el(
       'h4',
       undefined,
-      `${runLabel(rec)} · ${rec.kind === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano'}`,
+      `${runLabel(rec)} · ${modelKindLabel(normalizeModelKind(rec.kind))}`,
     ),
   );
   const actions = el('div', 'action-row');
@@ -2440,13 +2469,16 @@ function renderRunPanel(): void {
   runListEl.replaceChildren();
   for (const rec of runs) {
     const li = el('li', 'run-item');
-    const swatch = el('span', `run-swatch ${rec.kind === 'ssdlite-head' ? 'is-head' : 'is-dect'}`);
+    const swatch = el(
+      'span',
+      `run-swatch ${isHeadKind(normalizeModelKind(rec.kind)) ? 'is-head' : 'is-dect'}`,
+    );
     swatch.setAttribute('aria-hidden', 'true');
     const active = state.model?.run_id === rec.id;
     const btn = el(
       'button',
       'run-item-main',
-      `${runLabel(rec)} · ${rec.kind === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano'} · ${rec.epochs} epochs · lr ${rec.lr} · batch ${rec.batch}${active ? ' · on Detect' : ''}`,
+      `${runLabel(rec)} · ${modelKindLabel(normalizeModelKind(rec.kind))} · ${rec.epochs} epochs · lr ${rec.lr} · batch ${rec.batch}${active ? ' · on Detect' : ''}`,
     );
     btn.type = 'button';
     btn.setAttribute('aria-pressed', chartSel?.id === rec.id ? 'true' : 'false');
@@ -2466,7 +2498,7 @@ function renderRunPanel(): void {
     const tr = el('tr');
     tr.append(
       el('td', undefined, runLabel(rec)),
-      el('td', undefined, rec.kind === 'ssdlite-head' ? 'SSDLite head' : 'dect-nano'),
+      el('td', undefined, modelKindLabel(normalizeModelKind(rec.kind))),
       el('td', 'num', String(rec.epochs)),
       el('td', 'num', String(rec.lr)),
       el('td', 'num', String(rec.batch)),
@@ -2546,7 +2578,7 @@ function newRunId(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Train: progress, results, SSDLite head path
+// Train: progress, results, model paths
 // ---------------------------------------------------------------------------
 function renderTrainProgress(p: TrainProgress): void {
   const pct = p.epochs > 0 ? Math.min(100, (p.epoch / p.epochs) * 100) : 0;
@@ -2663,7 +2695,7 @@ async function finishTrainSuccess(
   trainSuccess.hidden = false;
   const lastLoss = result.loss[result.loss.length - 1];
   const lastValLoss = result.valLoss[result.valLoss.length - 1];
-  const kindLabel = kind === 'ssdlite-head' ? 'SSDLite + head' : 'dect-nano';
+  const kindLabel = trainKindLabel(kind);
   trainSuccessText.textContent = `Model saved (${kindLabel}): ${nClasses} class${nClasses === 1 ? '' : 'es'} · ${params.epochs} epochs · final loss ${fmtLoss(lastLoss ?? NaN)} · val ${fmtLoss(lastValLoss ?? NaN)} · created ${payload.created}`;
   trainStatusEl.textContent = 'done';
   trainProgressBar.style.width = '100%';
@@ -2674,25 +2706,20 @@ async function finishTrainSuccess(
   renderRunPanel();
 }
 
-function iouPx(b: Box, x1: number, y1: number, x2: number, y2: number): number {
-  const ix1 = Math.max(b.x1, x1);
-  const iy1 = Math.max(b.y1, y1);
-  const ix2 = Math.min(b.x2, x2);
-  const iy2 = Math.min(b.y2, y2);
-  const inter = Math.max(0, ix2 - ix1) * Math.max(0, iy2 - iy1);
-  if (inter <= 0) return 0;
-  const areaA = Math.max(0, b.x2 - b.x1) * Math.max(0, b.y2 - b.y1);
-  const areaB = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
-  const union = areaA + areaB - inter;
-  return union > 0 ? inter / union : 0;
+function trainKindLabel(kind: ModelKind): string {
+  if (kind === 'libreyolo-head') return 'LibreYOLO + head';
+  if (kind === 'ssdlite-head') return 'SSDLite + head';
+  return 'dect-nano';
 }
 
 /**
- * SSDLite + head: SSDLite proposes boxes on every training image; ground-truth
- * boxes become class patches and low-overlap proposals become background
- * patches, then a softmax head is trained over those 8×8 RGB descriptors.
+ * Trained head over frozen proposals: the proposal source (LibreYOLO26 or
+ * SSDLite) proposes boxes on every training image; ground-truth boxes become
+ * class patches and low-overlap proposals become background patches, then a
+ * softmax head is trained over those 8×8 RGB descriptors.
  */
-async function trainSsdliteHead(
+async function trainHeadWithProposals(
+  kind: ModelKind,
   images: DatasetImage[],
   classes: string[],
   params: TrainParams,
@@ -2700,47 +2727,35 @@ async function trainSsdliteHead(
   const nClasses = classes.length;
   const split = splitTrainVal(images);
   const valIds = new Set(split.val.map((i) => i.id));
-  const runner = await ensureBaseRunner();
+  const sourceLabel =
+    headProposalSource(kind === 'ssdlite-head' ? 'ssdlite-head' : 'libreyolo-head') === 'libreyolo'
+      ? 'LibreYOLO26'
+      : 'SSDLite';
   const samples: HeadSample[] = [];
   let done = 0;
   for (const im of images) {
     if (trainCancelRequested) return null;
     done++;
-    trainProgressText.textContent = `preparing SSDLite boxes for image ${done}/${images.length}…`;
+    trainProgressText.textContent = `preparing ${sourceLabel} boxes for image ${done}/${images.length}…`;
     const el2 = await loadImageFromUrl(fileUrl(`state/${im.file}`));
     const rgb = imageToRgb(el2);
     const val = valIds.has(im.id);
-    for (const b of im.boxes) {
-      if (b.cls < 0 || b.cls >= nClasses) continue;
-      samples.push({ x: boxFeatures(rgb, b.x1, b.y1, b.x2, b.y2), y: b.cls, val, imageId: im.id });
-    }
     let proposals: Proposal[];
     try {
-      proposals = dedupeProposals(
-        (await runner.detect(el2)).map((p) => ({ score: p.score, box: p.box })),
-      );
+      proposals = await proposeForHead(kind, el2);
     } catch {
       proposals = [];
     }
-    const w = rgb.w;
-    const h = rgb.h;
-    let neg = 0;
-    for (const p of proposals) {
-      if (neg >= 8) break;
-      const x1 = p.box[1] * w;
-      const y1 = p.box[0] * h;
-      const x2 = p.box[3] * w;
-      const y2 = p.box[2] * h;
-      if (!(x2 - x1 > 4) || !(y2 - y1 > 4)) continue;
-      if (im.boxes.some((b) => iouPx(b, x1, y1, x2, y2) >= 0.3)) continue;
-      samples.push({
-        x: boxFeatures(rgb, x1, y1, x2, y2),
-        y: nClasses,
-        val,
+    samples.push(
+      ...buildHeadSamples({
+        rgb,
+        boxes: im.boxes,
+        proposals,
+        nClasses,
         imageId: im.id,
-      });
-      neg++;
-    }
+        val,
+      }),
+    );
   }
   if (trainCancelRequested) return null;
   trainProgressText.textContent = `${samples.length} patches ready · training head…`;
@@ -2803,7 +2818,7 @@ async function startTrain(): Promise<void> {
     boxes: im.boxes.map((b) => ({ cls: b.cls, x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 })),
   }));
   const classesSnapshot = [...state.classes];
-  const kind: ModelKind = trainModelSsdlite.checked ? 'ssdlite-head' : 'dect-nano';
+  const kind: ModelKind = selectedTrainKind();
 
   trainStartTime = performance.now();
   trainElapsedTimer = window.setInterval(() => {
@@ -2811,10 +2826,10 @@ async function startTrain(): Promise<void> {
   }, 250);
 
   try {
-    if (kind === 'ssdlite-head') {
-      const result = await trainSsdliteHead(imagesSnapshot, classesSnapshot, params);
+    if (isHeadKind(kind)) {
+      const result = await trainHeadWithProposals(kind, imagesSnapshot, classesSnapshot, params);
       if (result === null || trainCancelRequested) finishTrainCancelled();
-      else await finishTrainSuccess(result, params, classesSnapshot, 'ssdlite-head');
+      else await finishTrainSuccess(result, params, classesSnapshot, kind);
     } else {
       const result = await trainModel({
         images: imagesSnapshot,
@@ -2885,9 +2900,9 @@ async function handleDeleteModel(): Promise<void> {
 }
 
 function handleDownloadOnnx(): void {
-  if (state.model && modelKind(state.model) === 'ssdlite-head') {
+  if (state.model && isHeadKind(modelKind(state.model))) {
     showBanner(
-      'ONNX export covers dect-nano models only; the SSDLite head ships inside model.json.',
+      'ONNX export covers dect-nano models only; trained heads (LibreYOLO head and SSDLite head) ship inside model.json.',
     );
     return;
   }
@@ -3122,7 +3137,7 @@ function wireEvents(): void {
   trainDownloadOnnxBtn.addEventListener('click', () => handleDownloadOnnx());
   trainDeleteModelBtn.addEventListener('click', () => void handleDeleteModel());
 
-  for (const radio of [trainModelDect, trainModelSsdlite]) {
+  for (const radio of [trainModelLibre, trainModelSsdlite, trainModelDect]) {
     radio.addEventListener('change', () => syncTrainModelNote());
   }
   chartShowHistoryInput.addEventListener('change', () => {

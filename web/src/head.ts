@@ -1,9 +1,34 @@
 import type { TrainProgress } from './train';
-import type { Detection } from './types';
+import type { BaseDetection, Box, Detection, ModelKind } from './types';
 
 export const HEAD_SIZE = 8;
 export const HEAD_FEAT = HEAD_SIZE * HEAD_SIZE * 3;
 export const SSDLITE_HEAD_KIND = 'ssdlite-head' as const;
+export const LIBREYOLO_HEAD_KIND = 'libreyolo-head' as const;
+
+export type HeadKind = typeof LIBREYOLO_HEAD_KIND | typeof SSDLITE_HEAD_KIND;
+
+/** Proposal backbone for each head kind. */
+export type HeadProposalSource = 'libreyolo' | 'ssdlite';
+
+export function isHeadKind(kind: ModelKind): kind is HeadKind {
+  return kind === LIBREYOLO_HEAD_KIND || kind === SSDLITE_HEAD_KIND;
+}
+
+export function normalizeModelKind(kind: unknown): ModelKind {
+  if (kind === LIBREYOLO_HEAD_KIND || kind === SSDLITE_HEAD_KIND) return kind;
+  return 'dect-nano';
+}
+
+export function modelKindLabel(kind: ModelKind): string {
+  if (kind === LIBREYOLO_HEAD_KIND) return 'LibreYOLO head';
+  if (kind === SSDLITE_HEAD_KIND) return 'SSDLite head';
+  return 'dect-nano';
+}
+
+export function headProposalSource(kind: HeadKind): HeadProposalSource {
+  return kind === LIBREYOLO_HEAD_KIND ? 'libreyolo' : 'ssdlite';
+}
 
 /** Head weights: one row per user class plus a final background row. */
 export function headWeightCount(nClasses: number): number {
@@ -263,6 +288,11 @@ export interface Proposal {
   box: [number, number, number, number];
 }
 
+/** Base detector detections share the proposal box layout [ymin, xmin, ymax, xmax]. */
+export function detectionsToProposals(dets: BaseDetection[]): Proposal[] {
+  return dets.map((d) => ({ score: d.score, box: d.box }));
+}
+
 function iou(a: Detection, b: Detection): number {
   const x1 = Math.max(a.x1, b.x1);
   const y1 = Math.max(a.y1, b.y1);
@@ -289,7 +319,7 @@ function boxIouN(a: [number, number, number, number], b: [number, number, number
   return union > 0 ? inter / union : 0;
 }
 
-/** Drop duplicate/overlapping SSDLite proposals (class-agnostic) keeping the highest scores. */
+/** Drop duplicate/overlapping proposals (class-agnostic) keeping the highest scores. */
 export function dedupeProposals(props: Proposal[], iouThreshold = 0.5, max = 40): Proposal[] {
   const sorted = [...props].sort((a, b) => b.score - a.score);
   const kept: Proposal[] = [];
@@ -299,6 +329,68 @@ export function dedupeProposals(props: Proposal[], iouThreshold = 0.5, max = 40)
     kept.push(p);
   }
   return kept;
+}
+
+function iouPx(b: Box, x1: number, y1: number, x2: number, y2: number): number {
+  const ix1 = Math.max(b.x1, x1);
+  const iy1 = Math.max(b.y1, y1);
+  const ix2 = Math.min(b.x2, x2);
+  const iy2 = Math.min(b.y2, y2);
+  const inter = Math.max(0, ix2 - ix1) * Math.max(0, iy2 - iy1);
+  if (inter <= 0) return 0;
+  const areaA = Math.max(0, b.x2 - b.x1) * Math.max(0, b.y2 - b.y1);
+  const areaB = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  const union = areaA + areaB - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+export interface HeadPatchOptions {
+  rgb: RgbImage;
+  boxes: Box[];
+  proposals: Proposal[];
+  nClasses: number;
+  imageId: string;
+  val: boolean;
+  maxBackground?: number;
+  bgIou?: number;
+  minPatchPx?: number;
+}
+
+/**
+ * Build head training samples from one image: ground-truth boxes become class
+ * patches and low-overlap proposals become background patches. The proposal
+ * source is whatever the caller feeds in (LibreYOLO26 or SSDLite boxes).
+ */
+export function buildHeadSamples(opts: HeadPatchOptions): HeadSample[] {
+  const { rgb, boxes, proposals, nClasses, imageId, val } = opts;
+  const maxBackground = opts.maxBackground ?? 8;
+  const bgIou = opts.bgIou ?? 0.3;
+  const minPatchPx = opts.minPatchPx ?? 4;
+  const samples: HeadSample[] = [];
+  for (const b of boxes) {
+    if (b.cls < 0 || b.cls >= nClasses) continue;
+    samples.push({ x: boxFeatures(rgb, b.x1, b.y1, b.x2, b.y2), y: b.cls, val, imageId });
+  }
+  const w = rgb.w;
+  const h = rgb.h;
+  let neg = 0;
+  for (const p of proposals) {
+    if (neg >= maxBackground) break;
+    const x1 = p.box[1] * w;
+    const y1 = p.box[0] * h;
+    const x2 = p.box[3] * w;
+    const y2 = p.box[2] * h;
+    if (!(x2 - x1 > minPatchPx) || !(y2 - y1 > minPatchPx)) continue;
+    if (boxes.some((b) => iouPx(b, x1, y1, x2, y2) >= bgIou)) continue;
+    samples.push({
+      x: boxFeatures(rgb, x1, y1, x2, y2),
+      y: nClasses,
+      val,
+      imageId,
+    });
+    neg++;
+  }
+  return samples;
 }
 
 /** Per-class non-max suppression over head-classified proposals. */
@@ -313,7 +405,7 @@ export function nmsPerClass(dets: Detection[], iouThreshold = 0.45): Detection[]
 }
 
 /**
- * Label SSDLite proposals with a trained head: each proposal's pixel box is
+ * Label proposals with a trained head: each proposal's pixel box is
  * featurized, scored by the softmax head, and proposals whose best user class
  * beats both the background row and `conf` are kept.
  */
