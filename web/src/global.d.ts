@@ -1,7 +1,8 @@
-// onnxruntime-web 1.16.3 is loaded as a UMD global (public/vendor/ort.min.js)
-// so the four-WASM-binary selection logic stays intact. Type the value from the
-// official package instead of hand-writing the API surface. Type positions
-// import the class types directly (see ort.ts).
+// onnxruntime-web 1.31.1 is loaded as a UMD global: public/vendor/ort.min.js
+// (WASM + WebGPU EP) when WebGPU is available, otherwise the leaner
+// public/vendor/ort.wasm.min.js. Type the value from the official package
+// instead of hand-writing the API surface. Type positions import the class
+// types directly (see ort.ts).
 declare global {
   const ort: typeof import('onnxruntime-web');
 

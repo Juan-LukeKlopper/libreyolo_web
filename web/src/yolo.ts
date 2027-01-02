@@ -10,8 +10,9 @@
  * per-class NMS (IoU 0.45) on the raw canvas boxes, top 300.
  */
 import { imageToRgb } from './image';
-import { initOrt } from './ort';
+import { createOrtSession } from './ort';
 
+import type { ExecutionProvider } from './ort';
 import type { BaseDetection } from './types';
 
 export const YOLO_INPUT_SIZE = 640;
@@ -105,6 +106,7 @@ export const YOLO_NAMES: readonly string[] = [
 ];
 
 export interface YoloRunner {
+  readonly backend: ExecutionProvider;
   detect(img: HTMLImageElement, conf?: number): Promise<BaseDetection[]>;
   dispose(): void;
 }
@@ -271,13 +273,13 @@ export function decodeYolo(
 }
 
 export async function createYoloRunner(): Promise<YoloRunner> {
-  await initOrt();
-  const session = await ort.InferenceSession.create(
+  const { session, backend } = await createOrtSession(
     new URL(YOLO_MODEL_PATH, document.baseURI).href,
-    { executionProviders: ['wasm'], graphOptimizationLevel: 'all' },
+    'webgpu',
   );
   let disposed = false;
   return {
+    backend,
     async detect(img: HTMLImageElement, conf: number = YOLO_CONF): Promise<BaseDetection[]> {
       if (disposed) throw new Error('LibreYOLO runner has been disposed');
       const { data, w, h } = imageToRgb(img);
